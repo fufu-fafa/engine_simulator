@@ -1,0 +1,134 @@
+// Does it sound like the car? Engine orders are measured in step with the crank and compared with what a real LFA
+// does in twelve full pulls of a road recording (see README): one note, the firing rate, with its harmonics and
+// little in between. And nothing may ring that the engine does not drive.
+#include <chrono>
+#include <complex>
+#include <cstdio>
+#include "../src/core/acoustics.h"
+#include "../tools/bench.h"
+using namespace bench;
+
+namespace {
+
+constexpr int kOrders = 60;      // half-orders 0.5 ... 30
+constexpr double kPi2 = 2 * kPi;
+
+double aWeight(double f) {
+    const double q = f * f;
+    return 1.2589 * (12194.0 * 12194.0 * q * q) / ((q + 424.36) * std::sqrt((q + 11599.3) * (q + 544496.4)) * (q + 148693636.0));
+}
+
+Listener standAt(P3 at, double yaw, double pitch, double dist) {     // the app's cameras
+    const P3 d{std::cos(pitch) * std::cos(yaw), std::sin(pitch), std::cos(pitch) * std::sin(yaw)};
+    Listener l;
+    l.pos = {at.x + d.x * dist, at.y + d.y * dist, at.z + d.z * dist};
+    const double n = std::hypot(d.x, d.z);
+    l.right = {d.z / n, 0, -d.x / n};
+    return l;
+}
+
+std::unique_ptr<Engine> hold(double rpm, double pedal, double rate) {
+    auto e = std::make_unique<Engine>(EngineSpec{}, rate);
+    e->ctl.ignition = true; e->ctl.mode = LoadMode::DynoHold; e->ctl.dynoRpm = rpm; e->ctl.pedal = pedal;
+    for (double& o : e->om) o = rpm * kRpm;
+    return e;
+}
+
+using Profile = std::array<double, kOrders + 1>;
+
+// A-weighted energy of every half-order at two listening positions, full load, less the noise between the orders
+std::array<Profile, 2> orders(double rpm) {
+    auto e = hold(rpm, 1, 48000);
+    e->ctl.thermalRate = 25;
+    e->ecu.exhaustFlap = e->ecu.intakeFlap = 1;
+    Acoustics ear[2] = {{e->spec, e->rate}, {e->spec, e->rate}};
+    ear[0].setListener(standAt({-2.75, 0, 0}, 2.75, 0.28, 2.0));
+    ear[1].setListener(standAt({0.10, 0.17, 0}, 0.80, 0.26, 2.25));
+    const long n0 = long(0.32 * e->rate), n = long(0.26 * e->rate);
+    constexpr int M = 2 * kOrders + 2;
+    std::vector<std::complex<double>> X(2 * M);
+    for (long k = 0; k < n0 + n; ++k) {
+        e->step();
+        float l[2], r;
+        for (int g = 0; g < 2; ++g) ear[g].process(e->src, *e, l[g], r);
+        if (k < n0) continue;
+        const double w = 0.5 - 0.5 * std::cos(kPi2 * double(k - n0) / double(n));
+        const std::complex<double> z = std::polar(1.0, -e->theta / 4);
+        std::complex<double> c = z;
+        for (int m = 1; m < M; ++m, c *= z) for (int g = 0; g < 2; ++g) X[size_t(g * M + m)] += w * double(l[g]) * c;
+    }
+    std::array<Profile, 2> out{};
+    for (int g = 0; g < 2; ++g)
+        for (int k = 1; k <= kOrders; ++k) {
+            const auto P = [&](int m) { return std::norm(X[size_t(g * M + m)]); };
+            const double f = 0.5 * k * rpm / 60;
+            if (f > 160 && f < 7000) out[size_t(g)][size_t(k)] = std::max(0.0, P(2 * k) - 0.5 * (P(2 * k - 1) + P(2 * k + 1))) * sqr(aWeight(f));
+        }
+    return out;
+}
+
+// Loudest tone that is no multiple of the engine's half-order, dB relative to the whole sound of the tailpipes or inlets
+double strayTone(double rpm, double pedal, double rate, double& at) {
+    auto e = hold(rpm, pedal, rate);
+    e->comb.cyclic = 0;
+    e->run(0.7);
+    const int N = int(rate * 0.35);
+    std::vector<float> v[2];
+    for (int s = 0; s < N; ++s) { e->step(); v[0].push_back(e->src.tipQ[0] + e->src.tipQ[1] + e->src.tipQ[2]); v[1].push_back(e->src.snorkQ[0] + e->src.snorkQ[1]); }
+    double worst = -99;
+    for (const auto& x : v) {
+        double mean = 0, sum = 0, best = 0, bf = 0;
+        for (float q : x) mean += q / N;
+        for (double f = 150; f < 3000; f += 3) {
+            const std::complex<double> z = std::polar(1.0, -kPi2 * f * 2 / rate);
+            std::complex<double> c = 1, a = 0;
+            for (int s = 0; s < N; s += 2, c *= z) a += (0.5 - 0.5 * std::cos(kPi2 * s / N)) * (x[size_t(s)] - mean) * c;
+            const double p = std::norm(a) * sqr(f * aWeight(f)), half = rpm / 120;
+            sum += p;
+            if (std::fabs(f / half - std::round(f / half)) * half > 7.0 && p > best) { best = p; bf = f; }
+        }
+        const double d = 10 * std::log10(best / sum * 1.7);
+        if (d > worst) { worst = d; at = bf; }
+    }
+    return worst;
+}
+
+}  // namespace
+
+int main() {
+    const auto t0 = std::chrono::steady_clock::now();
+    // Real car: share of the tone in the firing note and its harmonics, loudest order in between, centre of the tone
+    struct Range { const char* name; double rpm[2]; double pure, between, hz; };
+    const Range real[4] = {{"3,000 to 4,500 rpm", {3300, 4000}, 91, -18, 446}, {"4,500 to 6,000 rpm", {4700, 5500}, 81, -15, 694}, {"6,000 to 7,500 rpm", {6300, 7100}, 92, -19, 671}, {"7,500 to 9,000 rpm", {7900, 8700}, 95, -23, 763}};
+    struct Quiet { double rpm, pedal, rate, db = 0, at = 0; };
+    std::vector<Quiet> quiet;
+    for (double rate : {48000.0, 32000.0}) for (double rpm : {2000.0, 2400.0, 2700.0, 2900.0}) for (double pedal : {0.4, 1.0}) quiet.push_back({rpm, pedal, rate});
+    std::array<std::array<Profile, 2>, 8> P;
+    parallel(8 + quiet.size(), 4, [&](size_t k) {
+        if (k < 8) P[7 - k] = orders(real[(7 - k) / 2].rpm[(7 - k) % 2]);
+        else { Quiet& q = quiet[k - 8]; q.db = strayTone(q.rpm, q.pedal, q.rate, q.at); }
+    });
+    int fails = 0;
+    const char* where[2] = {"Behind the tailpipes", "Beside the engine"};
+    for (int g = 0; g < 2; ++g) {
+        std::printf("%s                        firing note and harmonics      loudest in between     centre of the tone\n", where[g]);
+        for (int r = 0; r < 4; ++r) {
+            Profile p{};
+            for (int j = 0; j < 2; ++j) { const Profile& q = P[size_t(2 * r + j)][size_t(g)]; double t = 0; for (double x : q) t += x; for (int k = 1; k <= kOrders; ++k) p[size_t(k)] += 0.5 * q[size_t(k)] / t; }
+            double pure = 0, between = 0, hz = 0;
+            for (int k = 1; k <= kOrders; ++k) { const double x = p[size_t(k)]; if (k % 10 == 0) pure += 100 * x; else if (k % 5) between = std::max(between, x); hz += x * k * (real[r].rpm[0] + real[r].rpm[1]) / 240; }
+            between = 10 * std::log10(between + 1e-9);
+            const bool ok = pure > 74 && between < -9 && hz > 0.65 * real[r].hz && hz < 1.55 * real[r].hz;
+            fails += !ok;
+            std::printf("  %s %s        %3.0f %%  (real car %2.0f %%)       %4.0f dB (%3.0f dB)       %4.0f Hz (%3.0f Hz)\n", ok ? "PASS" : "FAIL", real[r].name, pure, real[r].pure, between, real[r].between, hz, real[r].hz);
+        }
+    }
+    double worst = -99; const Quiet* w = nullptr;
+    for (const Quiet& q : quiet) if (q.db > worst) { worst = q.db; w = &q; }
+    const bool ok = worst < -18;
+    fails += !ok;
+    std::printf("Silencer valve shut\n  %s no whistle: loudest tone the engine does not drive is %.0f dB below the sound (%.0f Hz at %.0f rpm, %.0f kHz solver)\n", ok ? "PASS" : "FAIL", -worst, w->at, w->rpm, w->rate / 1000);
+    std::printf(fails ? "\n%d FAILED" : "\nAll sound tests passed", fails);
+    std::printf("  (%.1f s)\n", std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
+    return fails ? 1 : 0;
+}

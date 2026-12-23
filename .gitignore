@@ -1,0 +1,22 @@
+# Build output
+/build/
+/build-*/
+/cmake-build-*/
+compile_commands.json
+*.dSYM/
+
+# Written by the app and tools into the folder they are started from (dyno.csv, shot.png, engine.wav).
+# Only the top folder is covered, so pictures kept in a subfolder such as docs/ can still be committed.
+/*.csv
+/*.png
+/*.wav
+
+# macOS
+.DS_Store
+._*
+
+# Editors
+.vscode/
+.idea/
+.cache/
+*.swp

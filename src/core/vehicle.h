@@ -1,0 +1,77 @@
+#pragma once
+#include "spec.h"
+
+namespace v10 {
+
+// Longitudinal vehicle model: single-clutch automated gearbox, driven-wheel spin with a slip-based tyre
+// curve, rear load transfer, aerodynamic drag and rolling resistance.
+struct Vehicle {
+    double v = 0, wheel = 0;            // m/s, rad/s of the driven wheels
+    double distance = 0;
+    int gear = 0;                       // 0 = neutral
+    int target = 0;
+    double shiftT = 1e9;                // time since the shift began
+    double clutch = 0;                  // 0 open .. 1 closed
+    double slip = 0, accel = 0;
+    double brake = 0;                   // 0..1
+    double clutchTorque = 0;
+    double wing = 0;                    // rear wing, 0 retracted .. 1 raised
+    double traction = 1;                // share of torque the slip controller allows
+    bool staged = false;                // held on the brake, ready to launch
+    bool launching = false;             // pulling away: grip is metered with the clutch, engine held at launch speed
+    static constexpr double kLaunchRpm = 4300;
+    static constexpr double kShift = 0.20;   // [P] upshift time, s
+
+    double ratio(const EngineSpec& s) const { return gear > 0 ? s.primaryGear * s.gears[gear - 1] * s.finalDrive : 0.0; }
+    bool shifting() const { return shiftT < kShift; }
+    void request(int g) { if (g != gear && !shifting() && g >= 0 && g <= 6) { target = g; shiftT = 0; } }
+
+    // Returns the torque the driveline takes from the flywheel.
+    double step(const EngineSpec& s, double engineW, double pedal, double Tamb, double dt) {
+        const bool was = shifting();
+        shiftT += dt;
+        if (was && shiftT >= 0.45 * kShift && gear != target) gear = target;
+        const double i = ratio(s), wg = wheel * i;
+        // Clutch: opens for a shift, otherwise closes with engine speed so the car can pull away.
+        double want = gear == 0 ? 0.0 : 1.0;
+        if (shifting()) want = shiftT < 0.30 * kShift ? 0.0 : clampv((shiftT / kShift - 0.50) / 0.5, 0.0, 1.0);
+        else if (gear > 0 && wg < 1500 * kRpm) {
+            const double bite = 1150 + 2700 * pedal;                      // slip the clutch around this speed
+            want = clampv((engineW / kRpm - 0.72 * bite) / (0.40 * bite), 0.0, 1.0);
+            if (pedal < 0.02 && wg < 1050 * kRpm) want = 0.0;
+        }
+        staged = gear == 1 && brake > 0.4 && pedal > 0.4 && v < 1.0;         // brake and throttle together: hold at launch speed
+        if (staged) want = 0.0;
+        clutch = lag(clutch, want, dt, 0.018);
+        const bool was2 = launching;
+        launching = staged || (gear == 1 && !shifting() && wg < 0.93 * engineW && wg < 4200 * kRpm && pedal > 0.4);
+        if (was2 && !launching) traction = std::max(traction, 0.80);
+        const double cap = 680.0 * clutch * (launching ? traction : 1.0);
+        clutchTorque = clampv(220.0 * (engineW - wg), -cap, cap);
+        // Tyre force from longitudinal slip.
+        const double G = 9.81, L = 2.605, hcg = 0.45, rad = s.tyreRadius;
+        const double Nr = s.mass * G * s.rearWeight + s.mass * accel * hcg / L + 0.04 * v * v;
+        const double vw = wheel * rad, denom = std::max({std::fabs(v), std::fabs(vw), 2.0});
+        slip = (vw - v) / denom;
+        const double Fx = 1.32 * Nr * std::sin(1.5 * std::atan(11.0 * slip));
+        const double rho = 353.0 / Tamb;
+        wing = clampv(wing + (v > (wing > 0.5 ? 40 / 3.6 : 80 / 3.6) ? dt : -dt) / 1.5, 0.0, 1.0);
+        const double drag = 0.5 * rho * lerpv(s.cd, s.cdWing, wing) * s.frontal * v * v + (v > 0.05 ? (0.011 + 9.0e-7 * v * v) * s.mass * G : 0.0);
+        const double Fb = brake * 1.15 * s.mass * G;
+        const double wheelBrake = 0.35 * Fb * rad * (wheel > 0.5 ? 1.0 : wheel / 0.5);
+        const double frontBrake = 0.65 * Fb * (v > 0.3 ? 1.0 : v / 0.3);
+        const double Jw = 2 * 1.35 + 0.012 * i * i;
+        wheel = std::max(0.0, wheel + dt * (clutchTorque * i * 0.93 - Fx * rad - wheelBrake) / Jw);
+        // Slip controller: integral action around the tyre's best slip. Near standstill it regulates slip speed.
+        const double err = (std::max(0.125 * vw, 0.9) - (vw - v)) / std::max(vw, 4.0);
+        if (staged) traction = 0.50;
+        else traction = clampv(traction + dt * err * (err < 0 ? 40.0 : slip < 0.07 ? 60.0 : 20.0), 0.10, 1.0);
+        const double a = (Fx - drag - frontBrake) / s.mass;
+        accel = lag(accel, a, dt, 0.05);
+        v = std::max(0.0, v + dt * a);
+        distance += v * dt;
+        return clutchTorque;
+    }
+};
+
+}  // namespace v10

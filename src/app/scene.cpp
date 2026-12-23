@@ -1,0 +1,256 @@
+#include "scene.h"
+
+namespace app {
+
+using namespace geo;
+
+const std::vector<Preset>& presets() {
+    static const std::vector<Preset> list = [] {
+        std::vector<Preset> p;
+        auto cam = [](Vec3 at, float yaw, float pitch, float dist) { Camera c; c.at = at; c.yaw = yaw; c.pitch = pitch; c.dist = dist; return c; };
+        ViewOptions v;
+        p.push_back({"Whole powertrain", "Powertrain", cam({-1.00f, 0.02f, 0}, 0.95f, 0.30f, 3.7f), v});
+        p.push_back({"Engine", "Engine", cam({0.10f, 0.17f, 0}, 0.80f, 0.26f, 2.25f), v});
+        ViewOptions x = v; x.xray = true;
+        p.push_back({"X-ray", "X-ray", cam({0, 0.19f, 0}, 0.75f, 0.22f, 1.55f), x});
+        ViewOptions c = v; c.section = true; c.sectionAxis = 0; c.sectionPos = 0.361f;
+        p.push_back({"Cross-section", "Section", cam({0, 0.21f, 0.0f}, 0.16f, 0.10f, 1.35f), c});
+        ViewOptions l = v; l.section = true; l.sectionAxis = 1; l.sectionPos = 0.5f;
+        p.push_back({"Along the bank", "Bank", cam({0, 0.175f, 0.10f}, 1.42f, -0.10f, 1.25f), l});
+        ViewOptions h = v;
+        p.push_back({"Exhaust", "Exhaust", cam({-1.30f, -0.03f, 0.05f}, 1.28f, 0.06f, 3.9f), h});
+        p.push_back({"Radiators and tailpipes", "Rear", cam({-2.75f, 0.0f, 0}, 2.75f, 0.28f, 2.0f), v});
+        ViewOptions e = v; e.explode = 1;
+        p.push_back({"Exploded", "Exploded", cam({0.12f, 0.40f, 0}, 0.80f, 0.22f, 3.5f), e});
+        return p;
+    }();
+    return list;
+}
+
+static std::vector<gfx::CapStyle> capStyles() {
+    std::vector<gfx::CapStyle> c(cCount);
+    c[cAlu] = {{0.50f, 0.030f, 0.022f}, 1, 0, 0.38f, 0.42f, 1};
+    c[cHead] = {{0.52f, 0.10f, 0.020f}, -1, 0, 0.38f, 0.42f, 1};
+    c[cCover] = {{0.055f, 0.065f, 0.085f}, 1, 0, 0.42f, 0.30f, 0};
+    c[cSteel] = {{0.42f, 0.43f, 0.45f}, -1, 0.6f, 0.34f, 0.40f, 0};
+    c[cResin] = {{0.030f, 0.125f, 0.200f}, 1, 0, 0.42f, 0.35f, 0};
+    c[cThin] = {{0.62f, 0.42f, 0.12f}, 1, 0.4f, 0.35f, 0.0f, 0};
+    return c;
+}
+
+void Scene::adopt(const v10::EngineSpec& s, geo::Assembly&& a, gfx::Renderer& r) {
+    spec_ = s;
+    d_ = Datums(s);
+    lay_ = v10::Layout(s);
+    asm_ = std::move(a);
+    r.clearMeshes();
+    for (Mesh& m : asm_.meshes) { r.upload(m); m = Mesh(); }      // the GPU has its own copy
+    r.setCaps(capStyles());
+    prev_.clear();
+    puffs_.clear();
+}
+
+void Scene::plane(const ViewOptions& v, Vec3& n, float& d) const {
+    const float t = v.sectionPos * 2 - 1;
+    if (v.sectionAxis == 0) { n = {1, 0, 0}; d = -t * (d_.half + 0.09f); }
+    else if (v.sectionAxis == 3) { n = {0, 0, 1}; d = -t * 0.45f; }
+    else { const Xform b = d_.bankMirror(v.sectionAxis - 1); n = b.Z; d = -t * 0.16f; }
+}
+
+void Scene::fields(const Snapshot& s, gfx::Renderer& r) {
+    field_.assign(size_t(gfx::kFieldW) * gfx::kFieldRows * 4, 300.0f);
+    auto row = [&](int k) { return &field_[size_t(k) * gfx::kFieldW * 4]; };
+    std::copy(&s.gas[0][0], &s.gas[0][0] + s.cells * 4, row(1));
+    std::copy(&s.extra[0][0], &s.extra[0][0] + s.cells * 4, row(3));
+    float* l = row(2);
+    auto put = [&](int k, double T) { for (int j = 0; j < 4; ++j) l[k * 4 + j] = float(T); };
+    const v10::ThermalSystem& t = s.thermal;
+    for (int b = 0; b < 2; ++b)
+        for (int j = 0; j < 8; ++j) {
+            const int i = 2 * std::min(j, 4) + b;
+            put(lump::kHead + b * 8 + j, 0.62 * t.head[i] + 0.38 * t.headC[b][std::min(j, 4)]);
+            put(lump::kBlock + b * 8 + j, 0.45 * t.liner[i] + 0.55 * t.blockC[b][std::min(j, 4)]);
+        }
+    for (int i = 0; i < kCyl; ++i)
+        for (int q = 0; q < 2; ++q) { put(lump::kPiston + 2 * i + q, t.piston[i]); put(lump::kExValve + 2 * i + q, t.exValve[i]); put(lump::kLiner + 2 * i + q, t.liner[i]); }
+    for (int k = 0; k < 32; ++k) { put(lump::kHot + k, t.hotLine[std::min(k, v10::ThermalSystem::kLine - 1)]); put(lump::kCold + k, t.coldLine[std::min(k, v10::ThermalSystem::kLine - 1)]); }
+    for (int q = 0; q < 2; ++q) {
+        put(lump::kOilTank + q, t.oilTank); put(lump::kOilGallery + q, t.oilGallery); put(lump::kOilReturn + q, t.oilReturn);
+        put(lump::kPumpIn + q, t.pumpIn); put(lump::kMix + q, t.mixT); put(lump::kAmbient + q, 298.0);
+        put(lump::kRadOut + q, t.rad[0].Tout); put(lump::kRadOut + 2 + q, t.rad[1].Tout);
+    }
+    r.setField(field_.data());
+    for (int k = 0; k < 2; ++k) r.setRadiator(k, &t.rad[k].Tc[0][0], v10::RadiatorCore::kNX, v10::RadiatorCore::kNY);
+    float oil[v10::RadiatorCore::kNY][v10::RadiatorCore::kNX];
+    for (int j = 0; j < v10::RadiatorCore::kNY; ++j) for (int i = 0; i < v10::RadiatorCore::kNX; ++i) oil[j][i] = float(mixf(float(t.oilReturn), float(t.oilTank), (float(i) + 0.5f) / v10::RadiatorCore::kNX));
+    r.setRadiator(2, &oil[0][0], v10::RadiatorCore::kNX, v10::RadiatorCore::kNY);
+}
+
+void Scene::particles(const Snapshot& s, float dt, gfx::Frame& f) {
+    // Water vapour condenses where the exhaust leaves cold metal and mixes with cool air; heavy at a cold start,
+    // gone once the silencer is hot.
+    const float cold = clampf((345.0f - float(s.tipTemp)) / 45.0f, 0, 1), flow = clampf(float(s.metrics.airflow) / 0.05f, 0, 2);
+    const float steam = float(s.thermal.boil) * (s.thermal.coolantLost > 0 && s.thermal.coolantLost < 5.9 ? 1.0f : 0.0f);
+    emit_ += dt * (70.0f * cold * flow * (s.rpm > 300 ? 1.0f : 0.0f) + 90.0f * steam);
+    while (emit_ > 1 && puffs_.size() < 700) {
+        emit_ -= 1;
+        Puff p{};
+        p.seed = rng_.uni();
+        if (rng_.uni() * (cold * flow * 70 + 90 * steam) < 90 * steam) {
+            p.kind = 1; p.p = Vec3{-0.47f, 0.37f, 0.345f}; p.v = {0.1f * rng_.bi(), 1.4f + 0.5f * rng_.uni(), 0.3f * rng_.bi()}; p.life = 1.4f; p.size = 0.03f;
+        } else {
+            p.kind = 0; p.p = v3(lay_.tip[int(rng_.next() % 3u)]); const float v = 0.6f + 2.4f * flow; p.v = {-v, 0.05f * rng_.bi(), 0.10f * rng_.bi()}; p.life = 1.8f + rng_.uni(); p.size = 0.030f;
+        }
+        puffs_.push_back(p);
+    }
+    emit_ = std::min(emit_, 3.0f);
+    for (auto& p : puffs_) {
+        p.age += dt;
+        p.v = p.v * std::exp(-1.6f * dt) + Vec3{0, 0.35f * dt, 0};
+        p.p += p.v * dt;
+    }
+    puffs_.erase(std::remove_if(puffs_.begin(), puffs_.end(), [](const Puff& p) { return p.age > p.life; }), puffs_.end());
+    for (const auto& p : puffs_) {
+        const float t = p.age / p.life, a = (p.kind ? 0.30f : 0.10f) * (1 - t) * smoothf(0, 0.12f, t);
+        f.particles.push_back({{p.p.x, p.p.y, p.p.z, p.size + 0.12f * p.age}, {0.42f, 0.44f, 0.47f, a}});
+    }
+    // Flames: only when the simulation has fuel burning at the outlets. Hot rich gas burns blue, raw fuel yellow.
+    flame_ += (float(s.tipFlame) * 1e-3f / 3 - flame_) * (1 - std::exp(-dt / 0.035f));
+    if (flame_ > 4) {
+        const float L = 0.022f * std::pow(flame_, 0.45f), k = clampf(flame_ / 60.0f, 0.15f, 1.0f), raw = clampf((float(s.tipFuel) - 0.013f) / 0.012f, 0, 1);
+        for (int q = 0; q < 3; ++q) {
+            const float flick = 0.75f + 0.5f * rng_.uni();
+            for (int j = 0; j < 10; ++j) {
+                const float t = (float(j) + rng_.uni()) / 10, wob = 0.010f * t;
+                const Vec3 blue{0.10f, 0.24f, 0.95f}, hot{2.7f, 1.05f, 0.20f}, c = (blue * (1 - 0.7f * t) + hot * (t * (0.12f + 0.88f * raw))) * (k * (1.0f - 0.8f * t));
+                f.particles.push_back({{float(lay_.tip[q].x) + 0.012f - L * flick * t, float(lay_.tip[q].y) + wob * rng_.bi() + 0.02f * t * t * L / 0.15f, float(lay_.tip[q].z) + wob * rng_.bi(), 0.034f * (1.0f + 0.5f * t - 1.1f * t * t)}, {c.x, c.y, c.z, -0.55f}});
+            }
+        }
+    }
+}
+
+void Scene::frame(const Snapshot& s, const ViewOptions& v, const Camera& cam, float dt, gfx::Renderer& r, gfx::Frame& f) {
+    fields(s, r);
+    f.eye = cam.eye(); f.at = cam.at; f.fov = cam.fov; f.mode = v.mode; f.xray = v.xray; f.section = v.section;
+    plane(v, f.clipN, f.clipD);
+    f.inst.clear(); f.draws.clear(); f.flames.clear(); f.particles.clear();
+    if (v.mode == 0) particles(s, dt, f);
+
+    const float th = float(std::fmod(s.theta, 4 * v10::kPi));
+    const float ex = v.explode * v.explode * (3 - 2 * v.explode);
+    for (int k = 0; k < 2; ++k) fanAngle_[k] = std::fmod(fanAngle_[k] + dt * s.thermal.rad[k].fan * 272.0, 2 * v10::kPi);
+    shaft_ = float(std::fmod(double(shaft_) + dt * s.car.wheel, 2 * v10::kPi));
+
+    Xform eng;                               // powertrain moving on its mounts
+    {
+        const float q = v.shake;
+        eng = translate(Vec3{float(s.mount.pos[0]), float(s.mount.pos[1]), float(s.mount.pos[2])} * q) * rotX(clampf(float(s.mount.rot[0]) * q, -0.2f, 0.2f)) * rotY(clampf(float(s.mount.rot[1]) * q, -0.2f, 0.2f)) * rotZ(clampf(float(s.mount.rot[2]) * q, -0.2f, 0.2f));
+    }
+    auto pose = [&](const Part& p, int n, float* prm) -> Xform {
+        prm[0] = prm[1] = prm[2] = prm[3] = 0;
+        switch (p.anim) {
+            case Anim::Static: return p.rest;
+            case Anim::Engine: return p.rest;
+            case Anim::Crank: return rotX(-th);
+            case Anim::Rod: {
+                const int t = n / 2;
+                const float phi = float(std::fmod(s.th[2 + t], 2 * v10::kPi) + v10::pinAngle0(spec_, t));
+                const Vec3 P{d_.cylX(n), d_.R * std::cos(phi), -d_.R * std::sin(phi)}, W = d_.cyl(n).point({0, d_.R + d_.L - float(s.cyl[n].x), 0}), y = normalize(W - P);
+                return {{1, 0, 0}, y, cross(Vec3{1, 0, 0}, y), P};
+            }
+            case Anim::Piston: return d_.cyl(n) * translate(0, d_.R + d_.L - float(s.cyl[n].x), 0);
+            case Anim::Valve: case Anim::Spring: case Anim::Finger: {
+                const int i = n / 2;
+                const Datums::Valve w = d_.valve(p.sub * 2 + (n & 1));
+                const float lift = float(p.sub ? s.cyl[i].exLift : s.cyl[i].inLift);
+                if (p.anim == Anim::Valve) return d_.cyl(i) * alignY(w.seat - w.axis * lift, w.axis);
+                if (p.anim == Anim::Spring) { prm[0] = clampf((0.0347f - lift) / 0.0345f, 0.3f, 1.05f); return d_.cyl(i) * alignY(w.seat + w.axis * 0.0578f, w.axis); }
+                const Vec3 z = -w.out, x = cross(w.axis, z);
+                return d_.cyl(i) * Xform{x, w.axis, z, w.pivot} * rotX(std::asin(clampf(lift / d_.finger, -0.5f, 0.5f)));
+            }
+            case Anim::Cam: {
+                const double c = p.sub ? 0.5 * (spec_.exPhaseMin + spec_.exPhaseMax) - s.exPhase : s.inPhase - 0.5 * (spec_.inPhaseMin + spec_.inPhaseMax);
+                return p.rest * rotX(-0.5f * th + float(0.5 * c * v10::kDeg));
+            }
+            case Anim::Plate: return p.rest * rotX(-float((7.0 + 81.0 * s.throttle) * v10::kDeg));
+            case Anim::Fan: return p.rest * rotY(float(fanAngle_[p.idx]));
+            case Anim::Accessory: return p.rest * rotX(-float(std::fmod(s.theta * p.ratio, 2 * v10::kPi)));
+            case Anim::Shaft: return p.rest * rotX(-float(std::fmod(s.theta, 2 * v10::kPi)));
+            case Anim::HalfShaft: return p.rest * rotY(shaft_ * (p.idx ? 1.0f : -1.0f));
+            case Anim::Flap: return p.rest * rotY(float(s.ecu.exhaustFlap) * 1.5f);
+            case Anim::Belt: prm[1] = float(std::fmod(s.theta * 0.066 / (2 * v10::kPi) * 2 * v10::kPi, 1.0)); return p.rest;
+            case Anim::Chain: {
+                const ChainLoop& c = asm_.chains[size_t(p.idx)];
+                const float travel = float(std::fmod(s.theta * 23.0 / (2 * v10::kPi), double(c.links))) * c.pitch;
+                const Xform q = c.path.frame(std::fmod((float(2 * n + p.sub) + 0.5f) * c.pitch + travel, c.path.len));
+                const Vec3 z{1, 0, 0};
+                return {q.Y, cross(z, q.Y), z, q.T};
+            }
+        }
+        return p.rest;
+    };
+
+    size_t base = 0;
+    const bool inside = internalsVisible(v);
+    for (const Part& p : asm_.parts) {
+        const bool visible = v.show[p.group] && (inside || !p.hidden);      // skip what closed castings hide anyway
+        gfx::Draw d;
+        d.mesh = p.mesh; d.base = int(base); d.count = p.count; d.flags = p.flags | (visible ? 0u : uint32_t(gfx::kNoScene)); d.cap = p.cap;
+        if (v.section && v.sectionAxis < 3 && p.group != gFloor && p.anim != Anim::Piston && p.anim != Anim::Rod && !(v.sectionAxis > 0 && p.anim == Anim::Crank)) {
+            const bool own = p.anim == Anim::Valve || p.anim == Anim::Spring || p.anim == Anim::Finger;     // stay whole, handled per cylinder below
+            if (!own) { d.flags |= gfx::kClip; if (d.cap < 0 && !(p.flags & gfx::kNoShadow)) d.cap = cSteel; }
+        }
+        const Box3& mb = r.bounds(p.mesh);
+        for (int n = 0; n < p.count; ++n, ++base) {
+            float prm[4];
+            Xform x = pose(p, n, prm);
+            if (p.anim == Anim::Static && p.idx > 0) prm[2] = float(p.idx - 1);     // radiator layer
+            if (p.group <= gIntake) x = eng * x;
+            Vec3 off = p.explode;
+            if (p.anim == Anim::Piston) off = d_.cyl(n).Y * 0.075f;
+            else if (p.anim == Anim::Rod) off = Vec3{0, -0.045f, 0};
+            else if (p.anim == Anim::Valve || p.anim == Anim::Spring || p.anim == Anim::Finger) off = d_.cyl(n / 2).Y * (p.anim == Anim::Valve ? 0.17f : p.anim == Anim::Spring ? 0.195f : 0.225f);
+            x.T += off * ex;
+            if (v.section && v.sectionAxis < 3) {         // a cylinder's moving parts stay whole or vanish with their slice
+                const bool gear = p.anim == Anim::Valve || p.anim == Anim::Spring || p.anim == Anim::Finger;
+                const int i = p.anim == Anim::Piston || p.anim == Anim::Rod ? n : gear ? n / 2 : -1;
+                const bool gone = v.sectionAxis == 0 ? i >= 0 && d_.cylX(i) - f.clipD > 0.030f : gear && p.sub == 1 && i % 2 == v.sectionAxis - 1;
+                if (gone) { const Vec3 at = x.T; x = scale({0, 0, 0}); x.T = at; }
+            }
+            if (prev_.size() <= base) prev_.resize(base + 64, x);
+            gfx::Instance in;
+            in.set(x, prev_[base], prm[0], prm[1], prm[2], prm[3]);
+            prev_[base] = x;
+            f.inst.push_back(in);
+            for (int k = 0; k < 8; ++k) d.world.add(x.point({k & 1 ? mb.hi.x : mb.lo.x, k & 2 ? mb.hi.y : mb.lo.y, k & 4 ? mb.hi.z : mb.lo.z}));
+        }
+        f.draws.push_back(d);
+    }
+
+    // Combustion: visible flame volumes and the light they throw on their surroundings
+    for (int i = 0; i < kCyl; ++i) {
+        const auto& c = s.cyl[i];
+        const Xform q = eng * d_.cyl(i);
+        const float crown = d_.deck - float(c.x);
+        const Vec3 foot = q.point({0, 0, 0});
+        f.bore[i][0] = foot.x; f.bore[i][1] = foot.y; f.bore[i][2] = foot.z; f.bore[i][3] = float(c.tHead);
+        const float heat = clampf(float(c.heat) / 7.0e6f, 0, 1.2f), glow = heat + 0.22f * smoothf(1300, 2300, float(c.T));
+        if ((v.xray || v.section) && v.flames && v.mode == 0 && glow > 0.02f && ex < 0.05f) {
+            f.flames.push_back({q * translate(0, crown, 0), 0.5f * d_.B, float(c.x) + 0.0085f, float(c.burning ? c.flameR : d_.B), float(std::max(c.T, c.Tb)), glow, float(c.burned), float(i) * 1.7f + float(int(s.theta / (4 * v10::kPi))) * 0.37f});
+            const Vec3 p = q.point({0, d_.deck - 0.35f * float(c.x), 0});
+            f.fire[i][0] = p.x; f.fire[i][1] = p.y; f.fire[i][2] = p.z; f.fire[i][3] = 0.0045f * glow;
+        } else f.fire[i][3] = 0;
+    }
+    for (int b = 0; b < 2; ++b) { const Vec3 u = d_.bank(b).Y; f.boreDir[b][0] = u.x; f.boreDir[b][1] = u.y; f.boreDir[b][2] = u.z; f.boreDir[b][3] = float(s.thermal.headC[b][2]); }
+    for (int k = 0; k < 3; ++k) f.tip[k] = v3(lay_.tip[k]) + Vec3{-0.16f, 0.02f, 0};
+    f.haze = v.mode == 0 ? clampf((float(s.tipTemp) - 400) / 500, 0, 1) * clampf(float(s.metrics.airflow) / 0.15f, 0.05f, 1) : 0;
+    switch (v.mode) {
+        case 1: f.range[0] = 295; f.range[1] = v.section || v.xray ? 560.0f : 1100.0f; break;
+        case 2: f.range[0] = 101325; f.range[1] = 60000; break;
+        case 3: f.range[0] = 290; f.range[1] = 1500; break;
+        case 4: f.range[0] = 0; f.range[1] = 330; break;
+        default: break;
+    }
+}
+
+}  // namespace app

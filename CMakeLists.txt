@@ -1,0 +1,78 @@
+cmake_minimum_required(VERSION 3.20)
+project(v10sim LANGUAGES C CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+if(NOT CMAKE_BUILD_TYPE)
+  set(CMAKE_BUILD_TYPE Release CACHE STRING "" FORCE)
+endif()
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
+
+find_package(Threads REQUIRED)
+
+# --- Physics core: no graphics, no platform code -----------------------------------------------
+add_library(v10core STATIC
+  src/core/gas.cpp src/core/gasnet.cpp src/core/cylinder.cpp src/core/thermal.cpp
+  src/core/ecu.cpp src/core/engine.cpp src/core/acoustics.cpp)
+target_include_directories(v10core PUBLIC src)
+# The solver loops rely on vectorised sqrt and select; none of the core depends on NaN or signed-zero semantics.
+target_compile_options(v10core PUBLIC -O3 -ffast-math -Wall -Wextra)
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "arm64|aarch64")
+  if(APPLE)
+    target_compile_options(v10core PUBLIC -mcpu=apple-m1)
+  endif()
+else()
+  target_compile_options(v10core PUBLIC -march=x86-64-v3)
+endif()
+
+# --- Procedural geometry: no graphics API either ------------------------------------------------
+file(GLOB MESHOPT third_party/meshoptimizer/*.cpp)
+add_library(v10geom STATIC src/geom/mesh.cpp src/geom/sdf.cpp src/geom/assembly.cpp src/geom/parts_block.cpp src/geom/parts_rotating.cpp
+  src/geom/parts_intake.cpp src/geom/parts_exhaust.cpp src/geom/parts_systems.cpp src/geom/router.cpp ${MESHOPT})
+target_include_directories(v10geom PUBLIC src)
+target_link_libraries(v10geom PUBLIC v10core Threads::Threads)
+
+# --- Rendering and application -------------------------------------------------------------------
+find_package(SDL3 REQUIRED CONFIG)
+find_package(OpenGL REQUIRED)
+add_library(v10app STATIC src/render/renderer.cpp src/app/scene.cpp)
+target_link_libraries(v10app PUBLIC v10geom SDL3::SDL3 OpenGL::GL)
+add_library(imgui STATIC third_party/imgui/imgui.cpp third_party/imgui/imgui_draw.cpp third_party/imgui/imgui_tables.cpp third_party/imgui/imgui_widgets.cpp
+  third_party/imgui/backends/imgui_impl_sdl3.cpp third_party/imgui/backends/imgui_impl_opengl3.cpp)
+target_include_directories(imgui PUBLIC third_party/imgui)
+target_link_libraries(imgui PUBLIC SDL3::SDL3 OpenGL::GL)
+add_executable(v10sim src/app/main.cpp src/app/simthread.cpp src/app/hud.cpp src/app/widgets.cpp)
+target_link_libraries(v10sim v10app imgui)
+add_executable(shot tools/shot.cpp)
+target_link_libraries(shot v10app)
+
+add_executable(test_geom tests/test_geom.cpp)
+target_link_libraries(test_geom v10geom)
+add_executable(test_gas tests/test_gas.cpp)
+target_link_libraries(test_gas v10core)
+add_executable(dyno tools/dyno.cpp)
+target_link_libraries(dyno v10core Threads::Threads)
+add_executable(calibrate tools/calibrate.cpp)
+target_link_libraries(calibrate v10core Threads::Threads)
+add_executable(fit tools/fit.cpp)
+target_link_libraries(fit v10core Threads::Threads)
+
+add_executable(airmap tools/airmap.cpp)
+target_link_libraries(airmap v10core Threads::Threads)
+add_executable(wav tools/wav.cpp)
+target_link_libraries(wav v10core)
+add_executable(test_engine tests/test_engine.cpp)
+target_link_libraries(test_engine v10core Threads::Threads)
+
+add_executable(test_extremes tests/test_extremes.cpp)
+target_link_libraries(test_extremes v10core Threads::Threads)
+add_executable(test_sound tests/test_sound.cpp)
+target_link_libraries(test_sound v10core Threads::Threads)
+
+enable_testing()
+add_test(NAME gas COMMAND test_gas)
+add_test(NAME engine COMMAND test_engine)
+add_test(NAME geometry COMMAND test_geom)
+add_test(NAME extremes COMMAND test_extremes)
+add_test(NAME sound COMMAND test_sound)

@@ -1,0 +1,491 @@
+#include "hud.h"
+#include <array>
+#include <complex>
+#include "widgets.h"
+
+namespace app {
+
+using namespace ui;
+using v10::clampv;
+
+static constexpr float kPi1 = 3.14159265f;
+
+static const double kRpmMax = 10000;
+
+// ---- Instrument cluster -----------------------------------------------------------------------------------
+static void tachometer(ImDrawList* d, ImVec2 c, float r, const Snapshot& s, double limit) {
+    const float a0 = 0.75f * kPi1, sw = 1.5f * kPi1;
+    auto ang = [&](double rpm) { return a0 + sw * float(clampv(rpm / kRpmMax, 0.0, 1.0)); };
+    d->PathArcTo(c, r, a0, a0 + sw, 64); d->PathStroke(rgb(0xffffff, 34), 0, 4);
+    d->PathArcTo(c, r, ang(s.spec.redline), a0 + sw, 16); d->PathStroke(rgb(0xdc3c3d), 0, 4);
+    if (s.rpm > 30) { d->PathArcTo(c, r, a0, ang(s.rpm), 64); d->PathStroke(s.rpm > s.spec.redline ? kBad : rgb(0xf2f3f5), 0, 4); }
+    for (int k = 0; k <= 20; ++k) {
+        const float a = ang(k * 500), q = std::cos(a), w = std::sin(a), in = k & 1 ? r - 10 : r - 14;
+        d->AddLine({c.x + q * (r - 6), c.y + w * (r - 6)}, {c.x + q * in, c.y + w * in}, k * 500 >= s.spec.redline ? kBad : rgb(0xffffff, k & 1 ? 90 : 190), k & 1 ? 1.0f : 1.6f);
+        if (!(k & 1)) { char b[8]; std::snprintf(b, sizeof b, "%d", k / 2); text(d, fonts.num, 13, {c.x + q * (r - 24), c.y + w * (r - 24) - 7}, kInk2, b, 0.5f); }
+    }
+    const float al = ang(limit); d->AddTriangleFilled({c.x + std::cos(al) * (r + 3), c.y + std::sin(al) * (r + 3)}, {c.x + std::cos(al - 0.05f) * (r + 10), c.y + std::sin(al - 0.05f) * (r + 10)}, {c.x + std::cos(al + 0.05f) * (r + 10), c.y + std::sin(al + 0.05f) * (r + 10)}, kInk2);
+    const float a = ang(s.rpm);
+    d->AddLine({c.x + std::cos(a) * r * 0.46f, c.y + std::sin(a) * r * 0.46f}, {c.x + std::cos(a) * (r + 2), c.y + std::sin(a) * (r + 2)}, kAccent, 3);
+    const int n = int(s.rpm / 10 + 0.5) * 10;
+    text(d, fonts.num, 30, {c.x, c.y - 19}, kInk, n >= 1000 ? strf("%d,%03d", n / 1000, n % 1000).c_str() : strf("%d", std::max(0, n)).c_str(), 0.5f);
+    text(d, fonts.text, 11, {c.x, c.y + 11}, kInk3, "rpm", 0.5f);
+}
+
+static void stat(ImDrawList* d, ImVec2 p, const char* label, const std::string& v, const char* unit, int level = 0) {
+    text(d, fonts.text, 11.5f, p, kInk3, label);
+    if (level) d->AddTriangleFilled({p.x + textSize(fonts.text, 11.5f, label).x + 6, p.y + 11}, {p.x + textSize(fonts.text, 11.5f, label).x + 16, p.y + 11}, {p.x + textSize(fonts.text, 11.5f, label).x + 11, p.y + 2}, level > 1 ? kBad : kWarn);
+    text(d, fonts.num, 21, {p.x, p.y + 14}, kInk, v.c_str());
+    text(d, fonts.text, 11.5f, {p.x + textSize(fonts.num, 21, v.c_str()).x + 4, p.y + 21}, kInk3, unit);
+}
+
+static void cluster(HudState& h, SimThread& sim, const Snapshot& s, ImVec2 scr) {
+    // Fits between the side panels; narrow windows keep the most important readings
+    const float left = h.controls ? 300.0f : 14.0f, right = h.instruments ? 412.0f : 14.0f, avail = scr.x - left - right, H = 176;
+    const int cols = std::clamp(int((avail - 386) / 98), 0, 3);
+    const float dx = cols ? std::clamp((avail - 386) / float(cols), 98.0f, 116.0f) : 0, W = 386 + dx * float(cols), px = left + (avail - W) / 2;
+    beginPanel("cluster", {px, scr.y - H - 14}, {W, H});
+    ImDrawList* d = ImGui::GetWindowDrawList();
+    const ImVec2 o = ImGui::GetWindowPos();
+    const bool on = sim.ignition(), run = s.rpm > 400;
+    ImGui::SetCursorPos({16, 18});
+    if (sim.cranking()) button("Cranking", {112, 44});
+    else if (!on || !run) { if (button("Start engine", {112, 44}, true)) sim.crank(); }
+    else if (button("Stop engine", {112, 44})) sim.key(false);
+    const char* state = !on ? (run ? "Running down" : "Ignition off") : sim.cranking() ? "Starter engaged" : s.ecu.limiter ? "Fuel cut at the limiter" : s.ecu.overrun ? "Overrun, fuel cut" : run ? "Running" : "Ignition on";
+    text(d, fonts.text, 11.5f, {o.x + 72, o.y + 68}, kInk2, state, 0.5f);
+    ImGui::SetCursorPos({16, 92}); ImGui::BeginChild("slow", {112, 74});
+    double inv = h.slow;
+    if (slider("Speed", &inv, 1.0 / 500, 1.0, "", 1.0, true)) h.slow = inv;
+    text(ImGui::GetWindowDrawList(), fonts.text, 13, {ImGui::GetWindowPos().x + 112, ImGui::GetWindowPos().y}, kInk, h.paused ? "paused" : h.slow > 0.97 ? "real time" : strf("1/%.0f", 1 / h.slow).c_str(), 1);
+    ImGui::SetCursorPosY(40);
+    if (button(h.paused ? "Resume" : "Pause", {112, 26})) h.paused = !h.paused;
+    ImGui::EndChild();
+
+    // Throttle: drag it, or hold Space
+    const ImVec2 tp{o.x + 152, o.y + 20}; const float th = 118, tw = 26;
+    ImGui::SetCursorScreenPos(tp); ImGui::InvisibleButton("throttle", {tw, th});
+    if (ImGui::IsItemActive()) h.pedal = clampv(double((tp.y + th - ImGui::GetIO().MousePos.y) / th), 0.0, 1.0);
+    d->AddRectFilled(tp, {tp.x + tw, tp.y + th}, kFill, 6);
+    const float lv = float(h.sim.ctl.pedal) * th, pv = float(s.throttle) * th;
+    if (lv > 1) d->AddRectFilled({tp.x, tp.y + th - lv}, {tp.x + tw, tp.y + th}, kAccent, 6);
+    d->AddLine({tp.x - 4, tp.y + th - pv}, {tp.x + tw + 4, tp.y + th - pv}, kInk, 2);
+    text(d, fonts.text, 11.5f, {tp.x + tw / 2, tp.y + th + 6}, kInk2, "Throttle", 0.5f);
+    text(d, fonts.text, 11.5f, {tp.x + tw / 2, tp.y + th + 20}, kInk3, strf("%.0f%%", 100 * h.sim.ctl.pedal).c_str(), 0.5f);
+
+    tachometer(d, {o.x + 292, o.y + 94}, 76, s, h.sim.ctl.limiter > 0 ? h.sim.ctl.limiter : s.spec.fuelCut);
+    if (h.load == 3) {
+        text(d, fonts.num, 24, {o.x + 278, o.y + 132}, kInk, s.car.gear ? strf("%d", s.car.gear).c_str() : "N", 0.5f);
+        text(d, fonts.text, 11.5f, {o.x + 292, o.y + 140}, kInk2, strf("%.0f km/h", s.car.v * 3.6).c_str());
+    }
+    const v10::Metrics& m = s.metrics;
+    const float x0 = o.x + 392, y0 = o.y + 16, dy = 50;
+    auto at = [&](int c, int r) { return ImVec2{x0 + dx * float(c), y0 + dy * float(r)}; };
+    auto stat = [&](ImDrawList* q, ImVec2 p, const char* l, const std::string& v, const char* u, int lev = 0) { if (p.x < o.x + W - 20) app::stat(q, p, l, v, u, lev); };
+    const double Tc = s.thermal.mixT - 273.15, To = s.thermal.oilGallery - 273.15;
+    stat(d, at(0, 0), "Torque", strf("%.0f", run ? m.torque : 0.0), "N m");
+    stat(d, at(1, 0), "Power", strf("%.0f", run ? m.powerKW : 0.0), "kW");
+    stat(d, at(2, 0), "Cylinder filling", strf("%.0f", run ? 100 * m.ve : 0.0), "%");
+    stat(d, at(0, 1), "Air to fuel, \xCE\xBB", run && !s.ecu.fuelCut ? strf("%.2f", std::min(m.lambda, 2.99)) : std::string("-"), "");
+    stat(d, at(1, 1), "Fuel", strf("%.1f", m.fuelflow * 3600 / 0.745), "L/h");
+    stat(d, at(2, 1), "Exhaust ports", strf("%.0f", run ? m.egt - 273.15 : h.pipes.empty() ? 25.0 : s.gas[h.pipes[size_t(h.iPrimary[0])].o][1] - 273.15), "\xC2\xB0""C");
+    stat(d, at(0, 2), "Coolant", strf("%.0f", Tc), "\xC2\xB0""C", Tc > 118 ? 2 : Tc > 108 ? 1 : 0);
+    stat(d, at(1, 2), "Oil", strf("%.0f", To), "\xC2\xB0""C", To > 150 ? 2 : To > 138 ? 1 : 0);
+    stat(d, at(2, 2), "Oil pressure", strf("%.1f", s.oilPressure * 1e-5), "bar", run && s.oilPressure < 0.8e5 ? 2 : 0);
+    endPanel();
+
+    // Warnings sit above the cluster, each with a symbol and words
+    std::vector<std::pair<int, std::string>> warn;
+    if (s.thermal.boil > 0.05) warn.push_back({2, "Coolant boiling"});
+    if (s.thermal.coolantLost > 0.05) warn.push_back({1, strf("%.1f kg of coolant vented", s.thermal.coolantLost)});
+    int knocks = 0, floats = 0, mis = 0;
+    for (const auto& c : s.cyl) { knocks += c.last.knock; floats += c.floating; mis += run && on && !s.ecu.fuelCut && c.last.misfire; }
+    if (run && knocks) warn.push_back({1, strf("Knock in %d cylinder%s", knocks, knocks > 1 ? "s" : "")});
+    if (floats) warn.push_back({2, "Valve float"});
+    h.misfireFor = mis ? h.misfireFor + ImGui::GetIO().DeltaTime * float(std::min(1.0, h.slow)) : 0;      // the weak cycles after a fuel cut are no fault
+    if (h.misfireFor > 0.4f) warn.push_back({1, strf("Misfire in %d cylinder%s", mis, mis > 1 ? "s" : "")});
+    if (run && s.afterfire > 45000) warn.push_back({1, "Fuel burning in the exhaust"});
+    if (sim.load() > 1.05 && h.slow > 0.9 && !h.paused) {       // in automatic, the full solver gives way by itself
+        if (sim.light()) warn.push_back({1, "The processor is too busy for real time"});
+        else if (h.sim.solver == 1) warn.push_back({1, "Too slow for the full solver now: set it to automatic"});
+    }
+    ImDrawList* f = ImGui::GetBackgroundDrawList();
+    float tw2 = 0; for (auto& w : warn) tw2 += textSize(fonts.text, 12.5f, w.second.c_str()).x + 44;
+    float x = px + (W - tw2) / 2; const float y = scr.y - H - 50;
+    for (auto& w : warn) {
+        const float q = textSize(fonts.text, 12.5f, w.second.c_str()).x + 36;
+        f->AddRectFilled({x, y}, {x + q, y + 26}, kPanel, 13);
+        const ImU32 c = w.first > 1 ? kBad : kWarn;
+        f->AddTriangleFilled({x + 10, y + 19}, {x + 24, y + 19}, {x + 17, y + 7}, c);
+        text(f, fonts.text, 12.5f, {x + 29, y + 5}, kInk, w.second.c_str());
+        x += q + 8;
+    }
+}
+
+// ---- Left: controls --------------------------------------------------------------------------------------
+static void controls(HudState& h, SimThread& sim, const Snapshot& s, ImVec2 scr) {
+    v10::Controls& c = h.sim.ctl;
+    beginPanel("controls", {14, 14}, {272, scr.y - 28}, true);
+    const float halfW = (ImGui::GetContentRegionAvail().x - 8) / 2;
+    heading("Load on the engine");
+    segmented("load", {"Free", "Dyno", "Sweep", "Road"}, &h.load);
+    static const v10::LoadMode modes[] = {v10::LoadMode::Neutral, v10::LoadMode::DynoHold, v10::LoadMode::DynoSweep, v10::LoadMode::Road};
+    if (h.load == 0) note("Nothing connected. The throttle only has to spin the engine itself.");
+    if (h.load == 1) { slider("Hold speed at", &h.dynoRpm, 800, 9400, "%.0f rpm", 4000); note("The brake holds this speed. Open the throttle to load the engine."); }
+    if (h.load == 2) { if (c.mode != v10::LoadMode::DynoSweep || s.sweepDone) { if (button("Run full-load sweep", {-1, 30}, true)) { h.wantSweep = true; h.tab = 2; h.instruments = true; } } else { row("Sweeping at", "%.0f rpm", s.sweepRpm); } note("Full throttle from 1,500 to 9,400 rpm. The result appears under Dyno."); }
+    if (h.load == 3) {
+        row("Speed", "%.0f km/h", s.car.v * 3.6); row("Acceleration", "%.2f g", s.car.accel / 9.81); row("Rear wheel slip", "%.1f %%", 100 * s.car.slip);
+        slider("Brake", &c.brake, 0, 1, "%.2f", 0);
+        toggle("Automatic shifting", &c.autoShift);
+        if (!c.autoShift) { if (button("Down", {halfW, 26})) sim.shift(s.car.gear - 1); ImGui::SameLine(); if (button("Up", {halfW, 26})) sim.shift(s.car.gear + 1); }
+    }
+    c.mode = modes[h.load]; c.dynoRpm = h.dynoRpm;
+
+    heading("Engine management");
+    bool autoL = c.lambda <= 0; if (toggle("Automatic mixture", &autoL)) c.lambda = autoL ? 0 : 1.0;
+    if (!autoL) slider("Air to fuel, \xCE\xBB", &c.lambda, 0.70, 1.40, "%.2f", 1.0);
+    slider("Ignition timing", &c.sparkTrim, -20, 20, "%+.0f\xC2\xB0", 0);
+    slider("Fuel octane", &h.sim.octane, 80, 105, "%.0f RON", 100);
+    if (c.limiter <= 0) c.limiter = s.spec.fuelCut;
+    slider("Rev limiter", &c.limiter, 6000, 14000, "%.0f rpm", s.spec.fuelCut);
+    slider("Cycle-to-cycle variation", &h.sim.cyclic, 0, 0.2, "%.3f", 0.055);
+    int fl = c.exhaustFlap + 1; ImGui::Dummy({0, 1}); note("Muffler bypass"); if (segmented("flap", {"Automatic", "Closed", "Open"}, &fl)) c.exhaustFlap = fl - 1;
+    int fn = c.fans + 1; note("Radiator fans"); if (segmented("fans", {"Automatic", "Off", "Full"}, &fn)) c.fans = fn - 1;
+
+    heading("Surroundings");
+    double ta = c.Tamb - 273.15; if (slider("Air temperature", &ta, -20, 45, "%.0f \xC2\xB0""C", 25)) c.Tamb = ta + 273.15;
+    double alt = 44330.0 * (1 - std::pow(c.pAmb / 101325.0, 0.1903)); if (slider("Altitude", &alt, 0, 4000, "%.0f m", 0)) c.pAmb = 101325.0 * std::pow(1 - alt / 44330.0, 5.255);
+    bool aw = c.wind < 0; if (toggle("Cooling air follows the load", &aw)) c.wind = aw ? -1 : 20;
+    if (!aw) slider("Air speed at the radiators", &c.wind, 0, 90, "%.0f m/s", 20);
+    slider("Heat soak speed", &c.thermalRate, 1, 60, "%.0f\xC3\x97", 1, true);
+    note("Speeds up warming and cooling of metal, water and oil only. Everything else stays true to life.");
+    if (button("Cool to ambient", {halfW, 26})) sim.restart(false);
+    ImGui::SameLine();
+    if (button("Pre-warm", {halfW, 26})) sim.restart(true);
+
+    heading("Sound");
+    slider("Volume", &h.sim.volume, 0, 1, "%.2f", 0.7);
+    slider("Room echo", &h.sim.room, 0, 1, "%.2f", 0.35);
+    double sh = h.view.shake; if (slider("Mount movement", &sh, 0, 30, "%.0f\xC3\x97", 1)) h.view.shake = float(sh);
+    heading("Solver");
+    segmented("solver", {"Automatic", "Full", "Light"}, &h.sim.solver);
+    note(sim.light() ? "Light solver in use: 32,000 steps a second with longer cells. Torque stays within about 1 %, the sound is slightly duller."
+                     : "Full solver in use: 48,000 steps a second. Automatic falls back to a lighter one when the processor is busy.");
+    endPanel();
+}
+
+// ---- Right: instruments ------------------------------------------------------------------------------------
+static std::string degLabel(double x) { return strf("%+.0f\xC2\xB0 from firing TDC", x); }
+
+static void tabCylinders(HudState& h, const Snapshot& s) {
+    ImDrawList* d = ImGui::GetWindowDrawList();
+    note("Pick a cylinder. Odd numbers are the right bank, front to rear.");
+    const float w = ImGui::GetContentRegionAvail().x, q = (w - 4 * 6) / 5;
+    const ImVec2 o = ImGui::GetCursorScreenPos();
+    double top = 1e5; for (const auto& c : s.cyl) top = std::max(top, c.last.pMax);
+    for (int i = 0; i < kCyl; ++i) {
+        const ImVec2 p{o.x + float(i / 2) * (q + 6), o.y + float(1 - i % 2) * 44};
+        ImGui::SetCursorScreenPos(p); ImGui::PushID(i);
+        if (ImGui::InvisibleButton("c", {q, 38})) h.cylinder = i;
+        ImGui::PopID();
+        const auto& c = s.cyl[i]; const bool sel = h.cylinder == i;
+        d->AddRectFilled(p, {p.x + q, p.y + 38}, sel ? rgb(0x338ced, 70) : ImGui::IsItemHovered() ? kFillHi : kFill, 6);
+        text(d, fonts.num, 16, {p.x + 8, p.y + 4}, kInk, strf("%d", i + 1).c_str());
+        text(d, fonts.text, 11, {p.x + q - 7, p.y + 6}, c.last.misfire ? kInk3 : kInk2, h.sim.ctl.cylOff[i] ? "cut" : c.last.misfire || c.last.pMax <= 0 ? "-" : strf("%.0f bar", c.last.pMax * 1e-5).c_str(), 1);
+        const float f = float(clampv(c.last.pMax / top, 0.0, 1.0)) * (q - 14);
+        d->AddRectFilled({p.x + 7, p.y + 28}, {p.x + q - 7, p.y + 31}, rgb(0xffffff, 26), 2);
+        if (!c.last.misfire && c.last.pMax > 0) d->AddRectFilled({p.x + 7, p.y + 28}, {p.x + 7 + f, p.y + 31}, c.last.knock ? kWarn : sel ? kBlue : rgb(0xffffff, 130), 2);
+    }
+    ImGui::SetCursorScreenPos({o.x, o.y + 90});
+    if (s.metrics.rpm <= 0) { note("Start the engine to see the pressure in its cylinders."); return; }
+    const int i = h.cylinder; const auto& L = s.cyl[i].last;
+    double hi = 30; for (const auto& t : s.traceP) for (float v : t) hi = std::max(hi, double(v) * 1e-5);
+    hi = std::ceil(hi * 1.06 / 10) * 10;
+    auto wave = [&](const float* t, double k) { std::vector<ImVec2> v; for (int b = 360; b < 1080; b += 2) v.push_back({float(b - 720), float(t[b % 720] * k)}); return v; };
+    {
+        Plot p("pcyl", "Pressure in every cylinder", "bar", 190, -360, 360, 0, hi, "crank angle, degrees from firing TDC");
+        for (int k = 0; k < kCyl; ++k) if (k != i) p.line(wave(s.traceP[k], 1e-5), rgb(0xffffff, 46), 1.0f);
+        p.line(wave(s.traceP[i], 1e-5), kBlue, 2);
+        const std::string a = strf("Cylinder %d", i + 1);
+        p.legend({{a.c_str(), kBlue}, {"other nine", rgb(0xffffff, 110)}});
+        if (p.hovered()) { const int b = (int(p.hoverX()) + 1440) % 720; p.readout({{kBlue, strf("%.1f bar", s.traceP[i][b] * 1e-5)}}, degLabel(p.hoverX()).c_str()); }
+    }
+    ImGui::Dummy({0, 4});
+    {
+        const v10::SliderCrank kin(s.spec);
+        std::vector<ImVec2> v; double lo = 0.2;
+        for (int b = 0; b <= 720; b += 2) { const auto m = kin.at(b * v10::kDeg); v.push_back({float(kin.volume(m.x) * 1e6), float(std::max(0.05, s.traceP[i][b % 720] * 1e-5))}); lo = std::min(lo, double(v.back().y)); }
+        const double v0 = kin.Vc * 1e6, v1 = (kin.Vc + s.spec.sweptVol()) * 1e6;
+        Plot p("pv", "Work loop", "bar against cm\xC2\xB3", 190, v0 * 0.95, v1 * 1.03, h.logPV ? lo * 0.8 : 0, h.logPV ? hi * 1.2 : hi, "cylinder volume, cm\xC2\xB3", h.logPV, h.logPV);
+        p.line(v, kBlue, 2);
+    }
+    toggle("Logarithmic axes (shows the pumping loop)", &h.logPV);
+    row("Indicated work", "%.1f bar mean", L.imep * 1e-5);
+    row("Pumping loss", "%.2f bar mean", 0.0 - L.pmep * 1e-5);
+    row("Peak pressure", "%.0f bar at %+d\xC2\xB0", L.pMax * 1e-5, int(std::lround(L.phiPmax)));
+    row("Spark", "%.1f\xC2\xB0 before TDC", s.cyl[i].spark);
+    row("10 / 50 / 90 % burned", "%.0f / %.0f / %.0f\xC2\xB0", L.ca10, L.ca50, L.ca90);
+    row("Old gas left inside", "%.1f %%", 100 * L.resid);
+    toggle(strf("Cut the spark to cylinder %d", i + 1).c_str(), &h.sim.ctl.cylOff[i]);
+}
+
+static void tabBreathing(HudState& h, const Snapshot& s) {
+    if (s.metrics.rpm <= 0) { note("Start the engine to see the pressure waves in its pipes."); return; }
+    const int i = h.cylinder;
+    note(strf("Cylinder %d. Pressure waves in tuned pipes push extra air in and pull exhaust out. Slow time down to watch them travel.", i + 1).c_str());
+    const auto& sp = s.spec;
+    const double io = 360 + s.inPhase - 0.5 * sp.intake.duration, ic = io + sp.intake.duration, eo = 360 - s.exPhase - 0.5 * sp.exhaust.duration, ec = eo + sp.exhaust.duration;
+    double hi = 1.6, lo = 0.6;
+    for (int b = 0; b < 720; ++b) { hi = std::max({hi, double(s.traceIn[i][b]) * 1e-5, double(s.traceEx[i][b]) * 1e-5}); lo = std::min({lo, double(s.traceIn[i][b]) * 1e-5, double(s.traceEx[i][b]) * 1e-5}); }
+    hi = std::ceil(hi * 5) / 5; lo = std::floor(lo * 5) / 5;
+    auto wave = [&](const float* t) { std::vector<ImVec2> v; for (int b = 90; b < 660; b += 2) v.push_back({float(b), float(t[b] * 1e-5)}); return v; };
+    {
+        Plot p("ports", "Pressure at the valves", "bar", 210, 90, 660, lo, hi, "crank angle, degrees after firing TDC");
+        p.band(eo, ec, rgb(0xe76624, 30), "exhaust open"); p.band(io, ic, rgb(0x338ced, 30), "intake open");
+        p.hline(s.crankcase > 0 ? h.sim.ctl.pAmb * 1e-5 : 1.013, nullptr);
+        p.line(wave(s.traceEx[i]), kOrange); p.line(wave(s.traceIn[i]), kBlue);
+        p.legend({{"exhaust port", kOrange}, {"intake port", kBlue}});
+        if (p.hovered()) { const int b = clampv(int(p.hoverX()), 0, 719); p.readout({{kOrange, strf("%.2f bar", s.traceEx[i][b] * 1e-5)}, {kBlue, strf("%.2f bar", s.traceIn[i][b] * 1e-5)}}, strf("%d\xC2\xB0", b).c_str()); }
+    }
+    ImGui::Dummy({0, 4});
+    if (!h.pipes.empty()) {
+        std::vector<ImVec2> v; double x = 0;
+        auto run = [&](int id) { const v10::Pipe& q = h.pipes[size_t(id)]; for (int k = 0; k < q.n; ++k) v.push_back({float(x + (k + 0.5) * q.dx), float(s.gas[q.o + k][0] * 1e-5)}); x += q.def.length; };
+        run(h.iPrimary[i]); const double x1 = x; run(h.iExh[i % 2]);
+        double a = 0.8, b = 1.3; for (auto& q : v) { a = std::min(a, double(q.y)); b = std::max(b, double(q.y)); }
+        Plot p("expipe", "Along the exhaust, right now", "bar", 170, 0, x, std::floor(a * 10) / 10, std::ceil(b * 5) / 5, "metres from the valve");
+        p.line(v, kOrange, 2, false); p.vline(x1, "merge"); p.vline(x1 + sp.catStart, "catalyst"); p.vline(x1 + sp.subStart, "sub muffler");
+        if (p.hovered() && !v.empty()) { size_t k = 0; while (k + 1 < v.size() && v[k].x < p.hoverX()) ++k; p.readout({{kOrange, strf("%.3f bar", v[k].y)}}, strf("%.2f m", v[k].x).c_str()); }
+    }
+    ImGui::Dummy({0, 4});
+    if (!h.pipes.empty()) {
+        std::vector<ImVec2> v; const v10::Pipe &t = h.pipes[size_t(h.iTrumpet[i])], &q = h.pipes[size_t(h.iPort[i])];
+        for (int k = 0; k < t.n; ++k) v.push_back({float((k + 0.5) * t.dx), float(s.gas[t.o + k][0] * 1e-5)});
+        for (int k = 0; k < q.n; ++k) v.push_back({float(t.def.length + (k + 0.5) * q.dx), float(s.gas[q.o + k][0] * 1e-5)});
+        double a = 0.9, b = 1.1; for (auto& z : v) { a = std::min(a, double(z.y)); b = std::max(b, double(z.y)); }
+        Plot p("inpipe", "Along the intake runner, right now", "bar", 150, 0, t.def.length + q.def.length, std::floor(a * 10) / 10, std::ceil(b * 10) / 10, "metres from the trumpet mouth");
+        p.line(v, kBlue); p.vline(t.def.length, "throttle plate");
+    }
+    row("Intake opens / closes", "%.0f\xC2\xB0 before / %.0f\xC2\xB0 after", 360 - io, ic - 540);
+    row("Exhaust opens / closes", "%.0f\xC2\xB0 before / %.0f\xC2\xB0 after", 180 - eo, ec - 360);
+}
+
+// Lowest consumption over any 300 rpm: single cycles run lean for a moment when the intake flaps move.
+static double bestFuel(const std::vector<v10::DynoPoint>& p) {
+    double best = 1e9, sum = 0;
+    for (size_t a = 0, b = 0; b < p.size(); ++b) {
+        sum += p[b].bsfc;
+        while (p[b].rpm - p[a].rpm > 300) sum -= p[a++].bsfc;
+        if (a > 0) best = std::min(best, sum / double(b - a + 1));
+    }
+    return best < 1e9 ? best : 0;
+}
+
+static void tabDyno(HudState& h, SimThread& sim, const Snapshot& s) {
+    const auto pts = sim.dyno();
+    if (h.load != 2 || pts.empty()) { if (button("Run full-load sweep", {-1, 30}, pts.empty())) { h.load = 2; h.wantSweep = true; } }
+    note("Torque at the flywheel with the engine's own acceleration taken out and the metal at its steady temperature for each speed.");
+    std::vector<ImVec2> T, P; double tm = 500, pm = 420;
+    const v10::DynoPoint *bt = nullptr, *bp = nullptr;
+    std::vector<std::array<double, 3>> bin(260, {0, 0, 0});
+    for (const auto& q : pts) { auto& z = bin[size_t(clampv(int(q.rpm / 40), 0, 259))]; z[0] += 1; z[1] += q.torque; z[2] += q.power; }
+    for (size_t k = 0; k < bin.size(); ++k) if (bin[k][0] > 0) { const float r = (float(k) + 0.5f) * 40; T.push_back({r, float(bin[k][1] / bin[k][0])}); P.push_back({r, float(bin[k][2] / bin[k][0])}); }
+    for (const auto& q : pts) { if (!bt || q.torque > bt->torque) bt = &q; if (!bp || q.power > bp->power) bp = &q; tm = std::max(tm, double(q.torque)); pm = std::max(pm, double(q.power)); }
+    auto near = [&](double x) { const v10::DynoPoint* b = nullptr; for (const auto& q : pts) if (!b || std::fabs(q.rpm - x) < std::fabs(b->rpm - x)) b = &q; return b; };
+    const v10::EngineSpec def; const bool stock = std::fabs(s.spec.displacement() - def.displacement()) < 1e-6 && std::fabs(s.spec.compression - def.compression) < 1e-6;
+    {
+        Plot p("tq", "Torque", "N m", 200, 1000, 9500, 0, std::ceil(tm * 1.12 / 100) * 100, "rpm");
+        p.line(T, kBlue, 2, true);
+        if (stock) p.mark(v10::PublishedData::torqueRpm, v10::PublishedData::torqueNm, "published 480", 1);
+        if (p.hovered()) if (auto* q = near(p.hoverX())) p.readout({{kBlue, strf("%.0f N m", q->torque)}}, strf("%.0f rpm", q->rpm).c_str());
+    }
+    ImGui::Dummy({0, 4});
+    {
+        Plot p("pw", "Power", "kW", 200, 1000, 9500, 0, std::ceil(pm * 1.12 / 100) * 100, "rpm");
+        p.line(P, kAqua, 2, true);
+        if (stock) p.mark(v10::PublishedData::powerRpm, v10::PublishedData::powerKW, "published 412", 1);
+        if (p.hovered()) if (auto* q = near(p.hoverX())) p.readout({{kAqua, strf("%.0f kW", q->power)}}, strf("%.0f rpm", q->rpm).c_str());
+    }
+    if (bt && bp) { row("Peak torque", "%.0f N m at %.0f rpm", bt->torque, bt->rpm); row("Peak power", "%.0f kW (%.0f PS) at %.0f rpm", bp->power, bp->power * 1.35962, bp->rpm); row("Best fuel use", "%.0f g/kWh", bestFuel(pts)); }
+    if (!pts.empty()) {
+        toggle("Show as a table", &h.table);
+        if (h.table && ImGui::BeginTable("dt", 5, ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_SizingStretchSame)) {
+            for (const char* c : {"rpm", "N m", "kW", "Filling", "g/kWh"}) ImGui::TableSetupColumn(c);
+            ImGui::TableHeadersRow();
+            for (double r = 2000; r <= 9000; r += 500) if (auto* q = near(r)) if (std::fabs(q->rpm - r) < 120) { ImGui::TableNextRow(); for (const std::string& t : {strf("%.0f", r), strf("%.0f", q->torque), strf("%.0f", q->power), strf("%.0f %%", 100 * q->ve), strf("%.0f", q->bsfc)}) { ImGui::TableNextColumn(); ImGui::TextUnformatted(t.c_str()); } }
+            ImGui::EndTable();
+        }
+        if (button("Save as CSV", {-1, 26})) h.wantCsv = true;
+        if (!h.csvNote.empty()) note(h.csvNote.c_str());
+    }
+}
+
+static void tabHeat(HudState& h, const Snapshot& s) {
+    (void)h;
+    const v10::Metrics& m = s.metrics;
+    const bool run = s.rpm > 400 && m.qFuel > 100;
+    heading("Where the fuel's energy goes");
+    const double fric = m.fmep * s.spec.displacement() * m.rpm / 120 * 1e-3, un = run ? std::max(0.0, m.qFuel * 1e-3 - std::max(0.0, m.powerKW) - m.qCool * 1e-3 - m.qExhaust * 1e-3 - fric) : 0;
+    shareBar("heat", {{"Crankshaft", run ? std::max(0.0, m.powerKW) : 0, kBlue}, {"Cylinder walls", run ? m.qCool * 1e-3 : 0, kOrange}, {"Hot exhaust", run ? m.qExhaust * 1e-3 : 0, kAqua}, {"Unburned", un, kYellow}, {"Friction", run ? fric : 0, kMagenta}}, "kW");
+    row("Fuel burned", "%.0f kW", m.qFuel * 1e-3);
+    heading("Cooling circuit");
+    const auto& t = s.thermal;
+    meterRow("Leaving the engine", t.mixT - 273.15, 20, 130, 108, 118, "%.0f \xC2\xB0""C");
+    row("Back from the radiators", "%.0f \xC2\xB0""C", t.coldLine[0] - 273.15);
+    row("Pump flow", "%.1f L/s, %.0f %% to the radiators", t.flow * 1e3, 100 * t.radFlow / std::max(1e-9, t.flow));
+    row("Thermostat", "%.0f %% open", 100 * t.thermostat);
+    row("Radiators give off", "%.0f kW", std::max(0.0, t.qRad * 1e-3));
+    row("Air through the cores", "%.1f m/s", 0.5 * (t.rad[0].faceVel + t.rad[1].faceVel));
+    row("Fans", "%.0f %%", 50 * (t.rad[0].fan + t.rad[1].fan));
+    row("System pressure", "%.2f bar, boils at %.0f \xC2\xB0""C", t.pressure * 1e-5, t.tsat - 273.15);
+    heading("Oil circuit");
+    meterRow("Gallery", t.oilGallery - 273.15, 20, 165, 138, 150, "%.0f \xC2\xB0""C");
+    row("Returning to the tank", "%.0f \xC2\xB0""C", t.oilReturn - 273.15);
+    row("Flow", "%.0f L/min at %.1f bar", s.oilFlow * 6e4, s.oilPressure * 1e-5);
+    row("Viscosity", "%.1f mPa s", 1e3 * v10::ThermalSystem::oilViscosity(t.oilGallery));
+    heading("Metal, hottest cylinder");
+    auto mx = [](const double* a) { return *std::max_element(a, a + kCyl) - 273.15; };
+    row("Piston crown", "%.0f \xC2\xB0""C", mx(t.piston)); row("Cylinder head", "%.0f \xC2\xB0""C", mx(t.head)); row("Cylinder liner", "%.0f \xC2\xB0""C", mx(t.liner)); row("Exhaust valve", "%.0f \xC2\xB0""C", mx(t.exValve));
+    if (!h.pipes.empty()) { double a = 0; for (int i = 0; i < kCyl; ++i) { const auto& q = h.pipes[size_t(h.iPrimary[i])]; for (int k = 0; k < q.n; ++k) a = std::max(a, double(s.gas[q.o + k][3])); } row("Exhaust manifold", "%.0f \xC2\xB0""C", a - 273.15); }
+    row("Catalysts", "%.0f / %.0f \xC2\xB0""C", s.catT[0] - 273.15, s.catT[1] - 273.15);
+}
+
+static void fft(std::vector<std::complex<float>>& a) {
+    const size_t n = a.size();
+    for (size_t i = 1, j = 0; i < n; ++i) { size_t b = n >> 1; for (; j & b; b >>= 1) j ^= b; j ^= b; if (i < j) std::swap(a[i], a[j]); }
+    for (size_t len = 2; len <= n; len <<= 1) { const float g = -2 * kPi1 / float(len); const std::complex<float> w(std::cos(g), std::sin(g)); for (size_t i = 0; i < n; i += len) { std::complex<float> z(1); for (size_t k = 0; k < len / 2; ++k) { const auto u = a[i + k], v = a[i + k + len / 2] * z; a[i + k] = u + v; a[i + k + len / 2] = u - v; z *= w; } } }
+}
+
+static void tabSound(HudState& h, SimThread& sim, const Snapshot& s) {
+    note("Every sound here is computed from the simulated flow at the pipe ends and the pressures inside the engine. There are no recordings.");
+    constexpr size_t N = 8192;
+    static std::vector<float> w, avg(N / 2, 0.0f);
+    sim.waveform(w, N);
+    std::vector<std::complex<float>> z(N);
+    for (size_t k = 0; k < N; ++k) z[k] = w[k] * (0.5f - 0.5f * std::cos(2 * kPi1 * float(k) / float(N)));
+    fft(z);
+    for (size_t k = 0; k < N / 2; ++k) { const float db = 20 * std::log10(std::abs(z[k]) * 4 / float(N) / 1.414f / 20e-6f + 1e-3f); avg[k] += 0.25f * (db - avg[k]); }
+    std::vector<ImVec2> v; const double df = 48000.0 / N;
+    for (size_t k = 5; double(k) * df < 5000; ++k) v.push_back({float(double(k) * df), clampv(avg[k], 20.0f, 130.0f)});
+    const double f1 = s.rpm / 60 * h.slow;
+    {
+        Plot p("spec", "What you hear", "dB at the camera", 230, 0, 5000, 20, 120, "Hz");
+        p.line(v, kBlue, 1.6f, true);
+        if (s.rpm > 300 && 5 * f1 > 60) { p.vline(5 * f1, "firing"); p.vline(10 * f1, "2\xC3\x97"); if (s.rpm > 3000) p.vline(15 * f1, "3\xC3\x97"); }
+        if (p.hovered()) { const size_t k = size_t(p.hoverX() / df); if (k < avg.size()) p.readout({{kBlue, strf("%.0f dB", avg[k])}}, strf("%.0f Hz", p.hoverX()).c_str()); }
+    }
+    if (h.slow < 0.9) note("Time is slowed, so the sound drops in pitch by the same factor.");
+    row("Level at the camera", "%.0f dB", s.spl);
+    row("Firing frequency", "%.0f Hz", 5 * s.rpm / 60);
+    heading("Loudest sources, one metre away");
+    static double lv[4]; const float src[4] = {std::max({std::fabs(s.solo[0]), std::fabs(s.solo[1]), std::fabs(s.solo[2])}), std::max({std::fabs(s.solo[3]), std::fabs(s.solo[4]), std::fabs(s.solo[5])}), std::fabs(s.solo[6]), std::max(std::fabs(s.solo[7]), std::fabs(s.solo[8]))};
+    static const char* nm[4] = {"Tailpipes", "Intake and surge tank", "Block and valve gear", "Radiator fans"};
+    for (int k = 0; k < 4; ++k) { lv[k] = std::max(double(src[k]), lv[k] * 0.97); const double db = 20 * std::log10(lv[k] / 1.414 / 20e-6 + 1e-6); meterRow(nm[k], std::max(db, 0.0), 40, 130, 1e9, 1e10, db < 25 ? "silent" : "%.0f dB"); }
+    if (!sim.hasAudio()) note("No audio output is available, so the engine runs silently.");
+}
+
+static void tabBuild(HudState& h, const Snapshot& s) {
+    v10::EngineSpec& e = h.edit; const v10::EngineSpec d;
+    note("Change the dimensions, then generate. Castings, crank, cams, manifolds and the gas network are all rebuilt from these numbers.");
+    auto mm = [](const char* l, double& v, double lo, double hi, double def, const char* f) { double x = v * 1e3; if (slider(l, &x, lo, hi, f, def * 1e3)) v = x * 1e-3; };
+    heading("Bottom end");
+    mm("Bore", e.bore, 78, 94, d.bore, "%.1f mm"); mm("Stroke", e.stroke, 60, 92, d.stroke, "%.1f mm");
+    slider("Bank angle", &e.bankAngle, 60, 90, "%.0f\xC2\xB0", d.bankAngle); slider("Compression ratio", &e.compression, 8, 15, "%.1f", d.compression);
+    double fw = e.inertiaFly; if (slider("Flywheel inertia", &fw, 0.03, 0.4, "%.3f kg m\xC2\xB2", d.inertiaFly)) e.inertiaFly = fw;
+    heading("Breathing");
+    mm("Intake trumpet length", e.trumpetLen, 90, 260, d.trumpetLen, "%.0f mm"); mm("Manifold tube length", e.primaryLen, 560, 800, d.primaryLen, "%.0f mm"); mm("Manifold tube bore", e.primaryDia, 36, 50, d.primaryDia, "%.1f mm");
+    slider("Intake cam duration", &e.intake.duration, 230, 320, "%.0f\xC2\xB0", d.intake.duration); slider("Exhaust cam duration", &e.exhaust.duration, 230, 310, "%.0f\xC2\xB0", d.exhaust.duration); mm("Intake valve lift", e.intake.lift, 7, 13, d.intake.lift, "%.1f mm");
+    e.borePitch = e.bore + 0.009;
+    ImGui::Dummy({0, 3});
+    row("Displacement", "%.0f cm\xC2\xB3", e.displacement() * 1e6); row("Piston speed at 9,000 rpm", "%.1f m/s", 300 * e.stroke);
+    if (std::fabs(e.bankAngle - 72) > 0.5) note(strf("Away from 72\xC2\xB0 the engine fires unevenly: %.0f\xC2\xB0 and %.0f\xC2\xB0 apart.", e.bankAngle, 144 - e.bankAngle).c_str());
+    if (h.building >= 0) { row(h.buildStep, "%.0f %%", 100 * h.building); }
+    else if (button("Generate engine", {-1, 32}, true)) h.wantRebuild = true;
+    if (button("Back to the original dimensions", {-1, 26})) e = d;
+    heading("Provenance");
+    note("Published: bore, stroke, 72\xC2\xB0 angle, 12.0:1, 9,000 / 9,500 rpm, titanium valves and rods, 3,000 rpm flaps, gear ratios. Everything else is an estimate, or was fitted so the full-load curve matches the published one.");
+    (void)s;
+}
+
+static void instruments(HudState& h, SimThread& sim, const Snapshot& s, ImVec2 scr) {
+    beginPanel("instruments", {scr.x - 14 - 384, 14}, {384, scr.y - 28});
+    segmented("tabs", {"Cylinders", "Breathing", "Dyno", "Heat", "Sound", "Build"}, &h.tab);
+    ImGui::Dummy({0, 2});
+    ImGui::BeginChild("body", {0, 0});
+    switch (h.tab) { case 0: tabCylinders(h, s); break; case 1: tabBreathing(h, s); break; case 2: tabDyno(h, sim, s); break; case 3: tabHeat(h, s); break; case 4: tabSound(h, sim, s); break; default: tabBuild(h, s); }
+    ImGui::EndChild();
+    endPanel();
+}
+
+// ---- Top: views ------------------------------------------------------------------------------------------------
+static void viewBar(HudState& h, const Snapshot& s, ImVec2 scr) {
+    (void)s;
+    const float left = h.controls ? 300.0f : 14.0f, right = h.instruments ? 412.0f : 14.0f, avail = scr.x - left - right, W = std::min(avail, 760.0f);
+    std::vector<const char*> names; for (const auto& p : presets()) names.push_back(W < 680 ? p.brief : p.name);
+    const bool extra = h.view.section || h.view.explode > 0.001f || h.view.mode > 0;
+    beginPanel("views", {left + (avail - W) / 2, 14}, {W, extra ? 146.0f : 84.0f});
+    int p = h.preset;
+    if (segmented("preset", names, &p) || p != h.preset) { h.preset = p; const int m = h.view.mode; h.view = presets()[size_t(p)].view; h.view.mode = m; h.cam = presets()[size_t(p)].cam; }
+    ImGui::SetCursorPosY(ImGui::GetCursorPosY() - 2);
+    segmented("mode", {"Real materials", "Metal temperature", "Pressure waves", "Gas temperature", "Gas speed"}, &h.view.mode);
+    if (extra) {
+        const float w = (W - 28 - 16) / 2;
+        ImGui::BeginChild("l", {w, 56});
+        if (h.view.section) {
+            double v = h.view.sectionPos; if (slider(h.view.sectionAxis == 0 ? "Cut position, front to rear" : "Cut position", &v, 0.02, 0.98, "%.2f", presets()[size_t(h.preset)].view.sectionPos)) h.view.sectionPos = float(v);
+        } else { double v = h.view.explode; if (slider("Exploded", &v, 0, 1, "%.2f", 0)) h.view.explode = float(v); }
+        ImGui::EndChild(); ImGui::SameLine(0, 16);
+        ImGui::BeginChild("r", {w, 56});
+        if (h.view.mode > 0) {     // colour key
+            ImDrawList* d = ImGui::GetWindowDrawList(); const ImVec2 q = ImGui::GetCursorScreenPos();
+            static const char* t[] = {"", "Metal temperature, \xC2\xB0""C", "Gauge pressure, bar", "Gas temperature, \xC2\xB0""C", "Gas speed, m/s"};
+            text(d, fonts.text, 12, q, kInk2, t[h.view.mode]);
+            auto lin = [](float c) { c = std::clamp(1.0f - std::exp(-c * 0.95f), 0.0f, 1.0f); return int(255 * (c <= 0.0031308f ? 12.92f * c : 1.055f * std::pow(c, 1 / 2.4f) - 0.055f)); };
+            auto heat = [&](float x) { static const float k[5][3] = {{0.012f, 0.012f, 0.055f}, {0.17f, 0.025f, 0.32f}, {0.62f, 0.06f, 0.18f}, {0.96f, 0.30f, 0.03f}, {1, 0.80f, 0.25f}}; const float y = std::min(x * 4, 3.999f); const int i = int(y); const float f = y - float(i); return IM_COL32(lin(k[i][0] + f * (k[i + 1][0] - k[i][0])), lin(k[i][1] + f * (k[i + 1][1] - k[i][1])), lin(k[i][2] + f * (k[i + 1][2] - k[i][2])), 255); };
+            auto div = [&](float x) { const float y = x * 2 - 1, a = std::pow(std::fabs(y), 0.7f), b = std::fabs(y); const float n = 0.10f; const float r = y < 0 ? 0.02f + b * 0.23f : 0.85f + b * 0.15f, g = y < 0 ? 0.22f + b * 0.58f : 0.05f + b * 0.57f, l = y < 0 ? 0.85f + b * 0.15f : 0.02f + b * 0.16f; return IM_COL32(lin(n + a * (r - n)), lin(n + a * (g - n)), lin(0.11f + a * (l - 0.11f)), 255); };
+            for (int i = 0; i < 60; ++i) { const float x0 = q.x + w * float(i) / 60, x1 = q.x + w * float(i + 1) / 60; d->AddRectFilled({x0, q.y + 17}, {x1 + 0.5f, q.y + 26}, h.view.mode == 2 ? div((float(i) + 0.5f) / 60) : heat((float(i) + 0.5f) / 60)); }
+            const bool cut = h.view.section || h.view.xray;
+            const char* lo = h.view.mode == 1 ? "22" : h.view.mode == 2 ? "-0.6" : h.view.mode == 3 ? "17" : "0"; const char* hi = h.view.mode == 1 ? (cut ? "287" : "827") : h.view.mode == 2 ? "+0.6" : h.view.mode == 3 ? "1,227" : "330";
+            text(d, fonts.text, 11, {q.x, q.y + 28}, kInk3, lo); text(d, fonts.text, 11, {q.x + w, q.y + 28}, kInk3, hi, 1);
+        } else { toggle("See through the castings", &h.view.xray); toggle("Show combustion", &h.view.flames); }
+        ImGui::EndChild();
+    }
+    endPanel();
+}
+
+void drawHud(HudState& h, SimThread& sim, const Snapshot& s, float dt) {
+    (void)dt;
+    const ImVec2 scr = ImGui::GetIO().DisplaySize;
+    {
+        const float l = h.visible && h.controls ? 300.0f : 0, r = h.visible && h.instruments ? 412.0f : 0, t = h.visible ? 100.0f : 0, b = h.visible ? 200.0f : 0;
+        h.freeX = (l - r) / scr.x; h.freeY = (b - t) / scr.y;
+        h.fit = std::max((scr.y) / std::max(200.0f, scr.y - t - b), std::min(1.75f, 0.72f * scr.x / std::max(300.0f, scr.x - l - r)));
+    }
+    if (!h.visible) return;
+    if (h.controls) controls(h, sim, s, scr);
+    if (h.instruments) instruments(h, sim, s, scr);
+    viewBar(h, s, scr);
+    cluster(h, sim, s, scr);
+    if (h.help) {
+        const float W = 420, H = 330;
+        beginPanel("help", {(scr.x - W) / 2, (scr.y - H) / 2}, {W, H});
+        heading("Keys");
+        for (auto& k : std::vector<std::pair<const char*, const char*>>{{"Space (hold)", "full throttle"}, {"Up / Down", "raise or lower the throttle"}, {"E", "start or stop the engine"}, {"1 to 8", "views"}, {"M", "next colour mode"}, {"X", "see through the castings"}, {"C", "cut the engine open"}, {"P", "pause"}, {", and .", "slower and faster time"}, {"A / Z", "shift up or down on the road"}, {"[ and ]", "hide the side panels"}, {"H", "hide everything"}, {"Mouse", "drag orbits, right-drag pans, scroll zooms"}}) row(k.first, "%s", k.second);
+        endPanel();
+    }
+    ImDrawList* d = ImGui::GetForegroundDrawList();
+    text(d, fonts.text, 11, {scr.x / 2, scr.y - 12}, kInk3, strf("? for keys    %.0f fps    solver using %.0f %% of one core", h.fps, 100 * sim.load()).c_str(), 0.5f);
+}
+
+void drawLoading(float p, const char* step) {
+    const ImVec2 s = ImGui::GetIO().DisplaySize;
+    ImDrawList* d = ImGui::GetForegroundDrawList();
+    const float w = 340, x = (s.x - w) / 2, y = s.y * 0.52f;
+    d->AddRectFilled({0, 0}, s, rgb(0x0f1114));
+    text(d, fonts.num, 30, {s.x / 2, y - 66}, kInk, "V10", 0.5f);
+    text(d, fonts.text, 13.5f, {s.x / 2, y - 28}, kInk2, step, 0.5f);
+    d->AddRectFilled({x, y}, {x + w, y + 3}, rgb(0xffffff, 30), 2);
+    d->AddRectFilled({x, y}, {x + w * p, y + 3}, kAccent, 2);
+}
+
+}  // namespace app
