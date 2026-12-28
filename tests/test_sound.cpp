@@ -93,6 +93,46 @@ double strayTone(double rpm, double pedal, double rate, double& at) {
     return worst;
 }
 
+// The key is turned after twenty silent seconds with the camera beside the engine, and the engine left to idle
+struct Start { double thump = 0, treble = 0; };      // first instant of the starter against the rest of the cranking, dB; share of the idle above 1 kHz, %
+Start start() {
+    auto e = std::make_unique<Engine>(EngineSpec{});
+    Acoustics ac(e->spec, e->rate);
+    ac.setListener(standAt({0.10, 0.17, 0}, 0.80, 0.26, 2.25));
+    LoudnessRider ride;
+    for (long k = 0; k < long(20 * e->rate); ++k) {       // what is left in the pipes of an engine at rest: 21 dB near 1 kHz
+        float l = float(3.2e-4 * std::sin(kPi2 * 1000 * double(k) / e->rate)), r = l;
+        ride.process(l, r, e->rate, 1);
+    }
+    e->ctl.ignition = e->ctl.starter = true;
+    const long first = long(0.05 * e->rate), fires = long(0.3 * e->rate), from = long(4 * e->rate);
+    constexpr int N = 4096, kParts = 12;
+    std::vector<double> x;
+    double hit = 0, crank = 0;
+    for (long k = 0; k < from + N * kParts; ++k) {
+        if (e->rpm() > 560) e->ctl.starter = false;
+        e->step();
+        float l, r;
+        ac.process(e->src, *e, l, r);
+        ride.process(l, r, e->rate, 1);
+        const double loud = std::max(std::fabs(l), std::fabs(r));
+        if (k < first) hit = std::max(hit, loud);
+        else if (k < fires) crank = std::max(crank, loud);
+        if (k >= from) x.push_back(0.5 * (l + r));
+    }
+    double low = 0, high = 0;
+    for (int b = 2; b < 1024; ++b) {      // up to 12 kHz
+        const double f = b * e->rate / N;
+        const std::complex<double> z = std::polar(1.0, -kPi2 * b / N);
+        for (int p = 0; p < kParts; ++p) {
+            std::complex<double> c = 1, a = 0;
+            for (int s = 0; s < N; ++s, c *= z) a += (0.5 - 0.5 * std::cos(kPi2 * s / N)) * x[size_t(p * N + s)] * c;
+            (f > 1000 ? high : low) += std::norm(a) * sqr(aWeight(f));
+        }
+    }
+    return {20 * std::log10(hit / crank), 100 * high / (low + high)};
+}
+
 }  // namespace
 
 int main() {
@@ -104,8 +144,10 @@ int main() {
     std::vector<Quiet> quiet;
     for (double rate : {48000.0, 32000.0}) for (double rpm : {2000.0, 2400.0, 2700.0, 2900.0}) for (double pedal : {0.4, 1.0}) quiet.push_back({rpm, pedal, rate});
     std::array<std::array<Profile, 2>, 8> P;
-    parallel(8 + quiet.size(), 4, [&](size_t k) {
-        if (k < 8) P[7 - k] = orders(real[(7 - k) / 2].rpm[(7 - k) % 2]);
+    Start st;
+    parallel(9 + quiet.size(), 4, [&](size_t k) {
+        if (k == 8 + quiet.size()) st = start();
+        else if (k < 8) P[7 - k] = orders(real[(7 - k) / 2].rpm[(7 - k) % 2]);
         else { Quiet& q = quiet[k - 8]; q.db = strayTone(q.rpm, q.pedal, q.rate, q.at); }
     });
     int fails = 0;
@@ -128,6 +170,10 @@ int main() {
     const bool ok = worst < -18;
     fails += !ok;
     std::printf("Silencer valve shut\n  %s no whistle: loudest tone the engine does not drive is %.0f dB below the sound (%.0f Hz at %.0f rpm, %.0f kHz solver)\n", ok ? "PASS" : "FAIL", -worst, w->at, w->rpm, w->rate / 1000);
+    const bool soft = st.thump < 6, clear = st.treble < 50;
+    fails += !soft + !clear;
+    std::printf("Start after a silence, then idle, beside the engine\n  %s no thump: the starter sets in %.0f dB %s the rest of the cranking\n", soft ? "PASS" : "FAIL", std::fabs(st.thump), st.thump > 0 ? "above" : "below");
+    std::printf("  %s an engine, not a hiss: %.0f %% of the idle is above 1 kHz\n", clear ? "PASS" : "FAIL", st.treble);
     std::printf(fails ? "\n%d FAILED" : "\nAll sound tests passed", fails);
     std::printf("  (%.1f s)\n", std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
     return fails ? 1 : 0;

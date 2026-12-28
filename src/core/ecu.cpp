@@ -98,7 +98,9 @@ void Ecu::step(Engine& e, double dt) {
     const bool idling = closed && running && rpm < idleTarget + 900 && !overrun;
     const bool settled = idling && std::fabs(trend) < (err > -260.0 ? 900.0 : 200.0);     // a steady high idle must come down too
     // Integral action sets the air; a term on acceleration damps the lag between air and torque.
-    if (settled) idleTrim = clampv(idleTrim + 9.0e-5 * clampv(err, -250.0, 250.0) * dt, 0.001, 0.16);
+    // Revs already on their way down need no less air: learned away here, it is missing when they arrive.
+    const bool falling = err < 0 && trend < -200.0;
+    if (settled && !falling) idleTrim = clampv(idleTrim + 9.0e-5 * clampv(err, -250.0, 250.0) * dt, 0.001, 0.16);
     // Thick oil needs air of its own: feed-forward from the viscosity on the cylinder walls.
     const double thick = 0.052 * std::min(1.0, std::sqrt(ThermalSystem::oilViscosity(e.thermal.liner[4]) / 2.4)) - 0.004;
     const double idleOpen = clampv(std::max(0.0, thick) + idleTrim + 2.6e-5 * clampv(err, -110.0, 700.0) - 3.0e-6 * clampv(rpmRate, -2000.0, 2000.0), 0.0, 0.25);

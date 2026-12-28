@@ -101,8 +101,10 @@ void Acoustics::process(const SourceFrame& f, const Engine& e, float& left, floa
         qPrev_[3 + i] = f.snorkQ[i];
         x[kSnorkR + i] = k * d;
     }
-    const float ut = f.throttleU * (1.0f / 150.0f);
-    x[kPlenum] = 0.0025f * (0.9f * panel_[0](f.plenumP) + panel_[1](f.plenumP) + 0.9f * panel_[2](f.plenumP)) + 0.25f * hiss_(rng_.bi()) * std::min(2.0f, ut * ut);
+    // Induction hiss: the power of a jet's noise goes with its cross-section, so the thin fast jets past nearly closed
+    // plates stay well below the roar of open ones.
+    const float ut = f.throttleU * (1.0f / 150.0f), jets = float(std::sqrt(Ecu::plateArea(e.ecu.throttle) / Ecu::plateArea(1.0)));
+    x[kPlenum] = 0.0025f * (0.9f * panel_[0](f.plenumP) + panel_[1](f.plenumP) + 0.9f * panel_[2](f.plenumP)) + 0.25f * jets * hiss_(rng_.bi()) * std::min(2.0f, ut * ut);
 
     // Structure-borne noise: cylinder pressure rise and valve impacts exciting block, head and cover modes.
     const float cp = f.combustion * 0.18e-9f;     // block noise as it is heard through the insulation around a road car's engine
@@ -164,8 +166,10 @@ void Acoustics::process(const SourceFrame& f, const Engine& e, float& left, floa
 void LoudnessRider::process(float& l, float& r, double rate, double volume) {
     const double p = 0.5 * (double(l) * l + double(r) * r);
     env += (p - env) * (p > env ? 1.0 / (0.030 * rate) : 1.0 / (0.9 * rate));
-    const double db = 10 * std::log10(env / 4e-10 + 1e-12);                 // SPL
-    const double want = -22.0 + 0.42 * (clampv(db, 45.0, 135.0) - 80.0);    // dBFS
+    // Sound level, dB SPL. Below 65 dB the fader stays where it is: turned up further in the silence before a start, it
+    // would bring out the noise of the still air and make a thump of the first turn of the starter.
+    const double db = std::max(65.0, 10 * std::log10(env / 4e-10 + 1e-12));
+    const double want = -22.0 + 0.42 * (std::min(db, 135.0) - 80.0);        // dBFS
     const double g = std::pow(10.0, (want - db) / 20.0) / 20e-6;
     gain += float((g - gain) * 0.004);
     auto soft = [](float x) { const float a = std::fabs(x); return a < 0.6f ? x : std::copysign(0.6f + 0.38f * std::tanh((a - 0.6f) / 0.38f), x); };

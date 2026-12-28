@@ -80,6 +80,13 @@ int main() {
     Result r[5];
     Setup su; su.settle = 1.3; su.measure = 0.35;
     double revT = 0, idle = 0, idleLo = 0, idleHi = 0, restart = 0, motored = 0, cut = 0, t100 = 0, staged = 0, vTop = 0, boilT = 0, rad = 0, low = 1e9, lowAt = 0, peakAt = 0;
+    double sagStart = 0, sagLift = 0, misfires = 0;
+    // How far the revs drop below the idle the ECU is asking for, over the next seconds
+    const auto sag = [](Engine& e, double seconds) {
+        double worst = 0;
+        for (long n = long(seconds / e.dt); n > 0; --n) { e.step(); worst = std::max(worst, e.ecu.idleTarget - e.rpm()); }
+        return worst;
+    };
     auto jobs = [&](size_t k) {
         if (k < 5) { r[k] = measure(su, pts[k]); return; }
         if (k == 5) {            // free revving, warm engine, throttle snapped open from idle
@@ -92,13 +99,16 @@ int main() {
             double top = 0;
             for (long n = long(1.0 / e->dt); n > 0; --n) { e->step(); top = std::max(top, e->rpm()); }
             cut = top;
+            e->ctl.pedal = 0;                      // and let go: it has to come down to idle, not through it
+            sagLift = sag(*e, 3.5);
         } else if (k == 6) {     // start from rest on the starter, settle to idle
             auto e = std::make_unique<Engine>(EngineSpec{});
             e->ctl.ignition = true; e->ctl.starter = true;
             while (e->rpm() < 520 && e->time < 4) e->step();
             restart = e->time;
             e->ctl.starter = false;
-            e->run(5.0);
+            e->run(0.5);
+            for (int n = 0; n < 45; ++n) { sagStart = std::max(sagStart, sag(*e, 0.1)); for (const auto& c : e->cyl) misfires += c.last.misfire; }
             double lo = 1e9, hi = 0, sum = 0; const int N = 48000;
             for (int n = 0; n < N; ++n) { e->step(); const double v = e->rpm(); lo = std::min(lo, v); hi = std::max(hi, v); sum += v / N; }
             idle = sum; idleLo = lo; idleHi = hi;
@@ -169,6 +179,9 @@ int main() {
 
     std::printf("Transients\n");
     check("starter to first sustained running", restart, 0.6, 0.5, "s");
+    check("after the start, lowest below the idle asked for", sagStart, 0, 60, "rpm");
+    check("after the start, misfires", misfires, 0, 0);
+    check("off the limiter to idle, lowest below the idle asked for", sagLift, 0, 80, "rpm");
     check("idle speed", idle, s.idleRpm, 60, "rpm");
     check("idle swing", idleHi - idleLo, 60, 60, "rpm");
     check("limiter holds the free-revving engine", cut, s.fuelCut, 150, "rpm");
