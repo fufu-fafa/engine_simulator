@@ -123,6 +123,7 @@ Surf surface(int mat, float row, float fx, vec3 o, vec3 n, vec2 uv, vec3 world, 
     }
     else if (mat == 21) { vec2 q = o.xz * 330.0 + o.y * 330.0; float t = mod(floor(q.x) + floor(q.y), 4.0); float w = t < 2.0 ? fract(q.x) : fract(q.y); s.alb = vec3(0.022) * (0.6 + 0.8 * w); s.metal = 0.0; s.rough = 0.34; s.coat = 0.9; }
     else if (mat == 22) { s.alb = vec3(0.10, 0.10, 0.11); s.metal = 0.0; s.rough = 0.7; bump = 0.1; }
+    else if (mat == 24) { s.alb = vec3(0.020, 0.095, 0.42); s.metal = 0.0; s.rough = 0.34; bump = 0.03; s.coat = 0.6; }
     else               { float rib = abs(fract(uv.x * 0.0 + uv.y * 6.0) - 0.5); float tooth = step(0.5, fract(uv.x * 180.0)); s.alb = vec3(0.020 + 0.010 * tooth); s.metal = 0.0; s.rough = 0.62; bump = 0.05; }
     s.rough = clamp(s.rough, 0.08, 1.0);
     s.n = normalize(s.n + bn * bump);

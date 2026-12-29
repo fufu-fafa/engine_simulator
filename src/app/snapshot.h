@@ -4,7 +4,7 @@
 
 namespace app {
 
-using v10::kCyl;
+using v10::kMaxCyl;
 
 // Everything the picture and the instruments need, copied out of the simulation thread in one go.
 struct Snapshot {
@@ -15,7 +15,7 @@ struct Snapshot {
         double phi, x, p, T, inLift, exLift, flameR, Tb, burned, heat, tHead, tPiston, tLiner, tExV, spark, knock;
         bool burning, floating;
         v10::Cylinder::Cycle last;
-    } cyl[kCyl];
+    } cyl[kMaxCyl];
     int cells = 0;
     float gas[1400][4];            // p, T, u, wall T
     float extra[1400][4];          // peak wall T, burned, fuel, burn rate
@@ -26,8 +26,8 @@ struct Snapshot {
     v10::Vehicle car;
     double oilPressure = 0, oilFlow = 0, gasTorque = 0, frictionTorque = 0, loadTorque = 0, inPhase = 0, exPhase = 0, wind = 0, crankcase = 0;
     double catT[2]{}, twist = 0, sweepRpm = 0, plenum = 0;
-    double bearing[kCyl][2]{};
-    float traceP[kCyl][v10::Engine::kBins]{}, traceIn[kCyl][v10::Engine::kBins]{}, traceEx[kCyl][v10::Engine::kBins]{}, traceTq[v10::Engine::kBins]{};
+    double bearing[kMaxCyl][2]{};
+    float traceP[kMaxCyl][v10::Engine::kBins]{}, traceIn[kMaxCyl][v10::Engine::kBins]{}, traceEx[kMaxCyl][v10::Engine::kBins]{}, traceTq[v10::Engine::kBins]{};
     bool sweepDone = false;
     double tipTemp = 300, tipBurned = 0, tipVel = 0, afterfire = 0;
     double tipFlame = 0, tipFuel = 0;          // W burning at the outlets, unburned share of the gas there
@@ -42,7 +42,7 @@ inline void capture(const v10::Engine& e, Snapshot& s, std::vector<float>& peak,
     s.time = e.time; s.theta = e.theta; s.rpm = e.rpm(); s.omega = e.omega; s.dt = e.dt; s.spec = e.spec;
     for (int k = 0; k < v10::Engine::kMass; ++k) s.th[k] = e.th[k];
     s.throttle = e.ecu.throttle;
-    for (int i = 0; i < kCyl; ++i) {
+    for (int i = 0; i < e.spec.cylinders; ++i) {
         const v10::Cylinder& c = e.cyl[i];
         s.cyl[i] = {c.phi, c.x, c.pressure(), c.T, c.inV.y, c.exV.y, c.flameR, c.Tb, c.m0 > 0 ? c.mb / c.m0 : 0, c.heatRate, c.TwHead, c.TwPiston, c.TwLiner, c.TwExV, e.ecu.spark[i], c.knockAmp, c.burning, c.inV.floating || c.exV.floating, c.last};
         for (int k = 0; k < 2; ++k) s.bearing[i][k] = e.bearing[i][k];
@@ -80,12 +80,12 @@ inline void capture(const v10::Engine& e, Snapshot& s, std::vector<float>& peak,
     s.thermal = e.thermal; s.ecu = e.ecu; s.metrics = e.metrics; s.mount = e.mount; s.car = e.car;
     s.oilPressure = e.oilPressure; s.oilFlow = e.oilFlow; s.gasTorque = e.gasTorque; s.frictionTorque = e.frictionTorque; s.loadTorque = e.loadTorque;
     s.inPhase = e.ecu.inPhase; s.exPhase = e.ecu.exPhase; s.wind = e.windNow; s.catT[0] = e.catT[0]; s.catT[1] = e.catT[1]; s.crankcase = e.crankcase;
-    s.twist = e.th[2] - e.th[6]; s.sweepRpm = e.sweepRpm; s.sweepDone = e.sweepDone;
+    s.twist = e.th[2] - e.th[1 + e.spec.throws]; s.sweepRpm = e.sweepRpm; s.sweepDone = e.sweepDone;
     const v10::Pipe& pl = e.net.pipes[size_t(e.iPlenum)];
     s.plenum = e.net.p[pl.o + pl.n / 2];
-    std::copy(&e.traceP[0][0], &e.traceP[0][0] + kCyl * v10::Engine::kBins, &s.traceP[0][0]);
-    std::copy(&e.tracePortIn[0][0], &e.tracePortIn[0][0] + kCyl * v10::Engine::kBins, &s.traceIn[0][0]);
-    std::copy(&e.tracePortEx[0][0], &e.tracePortEx[0][0] + kCyl * v10::Engine::kBins, &s.traceEx[0][0]);
+    std::copy(&e.traceP[0][0], &e.traceP[0][0] + kMaxCyl * v10::Engine::kBins, &s.traceP[0][0]);
+    std::copy(&e.tracePortIn[0][0], &e.tracePortIn[0][0] + kMaxCyl * v10::Engine::kBins, &s.traceIn[0][0]);
+    std::copy(&e.tracePortEx[0][0], &e.tracePortEx[0][0] + kMaxCyl * v10::Engine::kBins, &s.traceEx[0][0]);
     std::copy(e.traceTorque, e.traceTorque + v10::Engine::kBins, s.traceTq);
     const v10::Pipe& tp = e.net.pipes[size_t(e.iTip[0])];
     s.tipTemp = e.sampleT(tp.o + tp.n - 1); s.tipBurned = e.net.y1[tp.o + tp.n - 1]; s.tipVel = e.net.u[tp.o + tp.n - 1];

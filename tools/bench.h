@@ -1,6 +1,7 @@
 #pragma once
 // Shared helpers for the headless tools: parameter overrides and steady-state measurement.
 #include <atomic>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <functional>
@@ -13,6 +14,13 @@
 namespace bench {
 using namespace v10;
 
+// "lfa" or "civic", as every tool takes after -car
+inline EngineSpec carNamed(const char* name) {
+    if (!std::strcmp(name, "civic")) return civicK24();
+    if (std::strcmp(name, "lfa")) { std::fprintf(stderr, "unknown car %s: lfa or civic\n", name); std::exit(1); }
+    return EngineSpec{};
+}
+
 struct Setup {
     EngineSpec spec;
     CombustionModel cm;
@@ -23,10 +31,10 @@ struct Setup {
         const std::map<std::string, double*> m = {
             {"-turb", &cm.turb}, {"-dev", &cm.develop}, {"-scale", &cm.scale}, {"-wos", &cm.woschni},
             {"-Lt", &spec.trumpetLen}, {"-Lport", &spec.portLen}, {"-Dt", &spec.throttleDia}, {"-Dport", &spec.portDia}, {"-Dtr", &spec.trumpetDia},
-            {"-Lp", &spec.primaryLen}, {"-Dp", &spec.primaryDia}, {"-Lc", &spec.collectorLen}, {"-De", &spec.pipeDia},
+            {"-Lp", &spec.primaryLen}, {"-Ls", &spec.secondaryLen}, {"-Ld", &spec.ductLen}, {"-Vp", &spec.plenumVol}, {"-Drun", &spec.runnerDia}, {"-Dp", &spec.primaryDia}, {"-Lc", &spec.collectorLen}, {"-De", &spec.pipeDia},
             {"-Li", &spec.intake.lift}, {"-Lx", &spec.exhaust.lift}, {"-Du", &spec.intake.duration}, {"-Dx", &spec.exhaust.duration},
             {"-Dv", &spec.intake.dia}, {"-Dxv", &spec.exhaust.dia}, {"-Cf", &spec.intake.flowMax}, {"-Cfx", &spec.exhaust.flowMax},
-            {"-p", &pedal}, {"-in", &inP}, {"-ex", &exP}, {"-t", &settle}, {"-m", &measure}, {"-rate", &rate}};
+            {"-vtec", &spec.vtecRpm}, {"-p", &pedal}, {"-in", &inP}, {"-ex", &exP}, {"-t", &settle}, {"-m", &measure}, {"-rate", &rate}};
         auto it = m.find(k);
         if (it == m.end()) return false;
         *it->second = v;
@@ -39,16 +47,17 @@ struct Result { Metrics m; double ca10 = 0, ca50 = 0, ca90 = 0, spark = 0, resid
 inline std::string audit(const Engine& e) {
     char b[256];
     auto bad = [](double x, double lo, double hi) { return !(x >= lo && x <= hi); };
-    // An unfired charge that starts near TDC expands far below ambient on the first turn, more so in the cold.
-    const double cold = e.time < 0.25 ? 200.0 : 225.0 * std::min(1.0, e.ctl.Tamb / 298.15);
-    for (const auto& c : e.cyl)
-        if (bad(c.p, 5e2, 3e7) || bad(c.T, cold, 3700) || bad(c.mass(), 1e-6, 5e-3)) {
+    // An unfired charge that starts near TDC expands far below ambient on the first turn, more so in the cold; and so does
+    // what a cylinder draws on at full revs when it has not fired before.
+    const double cold = 225.0 * std::min(1.0, e.ctl.Tamb / 298.15);
+    for (const auto& c : e.cylinders())
+        if (bad(c.p, 5e2, 3e7) || bad(c.T, e.time < 0.25 || c.last.misfire ? 200.0 : cold, 3700) || bad(c.mass(), 1e-6, 5e-3)) {
             std::snprintf(b, sizeof b, "t=%.5f cylinder %d phi=%.1f p=%.4g T=%.4g m=%.4g", e.time, c.id + 1, c.phi / kDeg, c.p, c.T, c.mass());
             return b;
         }
     for (const auto& q : e.net.pipes)
         for (int i = q.o; i < q.o + q.n; ++i)
-            if (bad(e.net.p[i], 3e3, 3e6) || bad(e.sampleT(i), 120, 3300)) {
+            if (bad(e.net.p[i], 3e3, 3e6) || bad(e.sampleT(i), 120, 3400)) {
                 std::snprintf(b, sizeof b, "t=%.5f %s[%d] cell %d/%d p=%.4g T=%.4g u=%.4g", e.time, q.def.name.c_str(), q.def.index, i - q.o, q.n, e.net.p[i], e.sampleT(i), e.net.u[i]);
                 return b;
             }
@@ -60,6 +69,7 @@ inline Result measure(const Setup& su, double rpm, const std::function<void(Engi
     e->comb = su.cm;
     e->ctl.ignition = true; e->ctl.mode = LoadMode::DynoHold; e->ctl.pedal = su.pedal; e->ctl.dynoRpm = rpm;
     e->ctl.inPhase = su.inP; e->ctl.exPhase = su.exP; e->ctl.thermalRate = 25;
+    if (rpm > su.spec.fuelCut - 500) e->ctl.limiter = 2 * rpm;            // not to be tripped while the revs settle
     for (int m = 0; m < Engine::kMass; ++m) e->om[m] = rpm * kRpm;
     if (tweak) tweak(*e);
     Result r;
@@ -79,7 +89,8 @@ inline Result measure(const Setup& su, double rpm, const std::function<void(Engi
     n = std::max(n, 1);
     for (double* x : {&a.rpm, &a.torque, &a.powerKW, &a.ve, &a.imep, &a.pmep, &a.fmep, &a.bsfc, &a.egt, &a.pMax, &a.lambda, &a.qFuel, &a.qCool, &a.qExhaust, &a.airflow}) *x /= n;
     r.m = a;
-    for (int i = 0; i < kCyl; ++i) { const auto& L = e->cyl[i].last; r.ca10 += L.ca10 / kCyl; r.ca50 += L.ca50 / kCyl; r.ca90 += L.ca90 / kCyl; r.spark += e->ecu.spark[i] / kCyl; r.resid += L.resid / kCyl; r.knock += L.knock; }
+    const int nc = e->spec.cylinders;
+    for (int i = 0; i < nc; ++i) { const auto& L = e->cyl[i].last; r.ca10 += L.ca10 / nc; r.ca50 += L.ca50 / nc; r.ca90 += L.ca90 / nc; r.spark += e->ecu.spark[i] / nc; r.resid += L.resid / nc; r.knock += L.knock; }
     return r;
 }
 

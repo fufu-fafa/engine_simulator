@@ -37,15 +37,15 @@ int main() {
         check("slider-crank derivatives against finite differences", worst, 0, 1e-8);
         check("compression ratio", (k.Vc + k.Ap * s.stroke) / k.Vc, 12, 1e-9);
         double gap = 0;
-        for (int i = 0; i < kCyl; ++i) {
-            const double a = fireAngle(s, kFiringOrder[i] - 1), b = i + 1 < kCyl ? fireAngle(s, kFiringOrder[i + 1] - 1) : 4 * kPi;
+        for (int i = 0; i < s.cylinders; ++i) {
+            const double a = fireAngle(s, s.firingOrder[i] - 1), b = i + 1 < s.cylinders ? fireAngle(s, s.firingOrder[i + 1] - 1) : 4 * kPi;
             gap = std::max(gap, std::fabs((b - a) / kDeg - 72));
         }
         check("firing interval deviation from 72 degrees", gap, 0, 1e-9, "deg");
         // The piston must be at TDC when its pin points along its own bank.
         double err = 0;
-        for (int i = 0; i < kCyl; ++i) {
-            const CylLayout c = cylLayout(i);
+        for (int i = 0; i < s.cylinders; ++i) {
+            const CylLayout c = cylLayout(s, i);
             err = std::max(err, std::fabs(wrapSym(pinAngle0(s, c.thr) + fireAngle(s, i) - (c.bank ? 0.5 : -0.5) * s.bankAngle * kDeg, 2 * kPi)));
         }
         check("crank pin on the bank axis at every firing TDC", err, 0, 1e-9, "rad");
@@ -188,7 +188,7 @@ int main() {
     // Friction, pumping and compression losses of a warm gasoline engine at 3,000 rpm: 1.3 to 1.9 bar.
     check("motored mean effective pressure at 3,000 rpm", -motored * 4 * kPi / s.displacement() * 1e-5, 1.6, 0.3, "bar");
     std::printf("Car\n");
-    check("engine speed held for launch", staged, Vehicle::kLaunchRpm, 500, "rpm");
+    check("engine speed held for launch", staged, s.launchRpm, 500, "rpm");
     check("0 to 100 km/h", t100, PublishedData::zeroTo100, 0.35, "s");
     check("top speed", vTop, PublishedData::topSpeed, 6, "km/h");
     check("first gear at 9,000 rpm", 9000 * kRpm / (s.primaryGear * s.gears[0] * s.finalDrive) * s.tyreRadius * 3.6, PublishedData::firstGearMax, 1.5, "km/h");

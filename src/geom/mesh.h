@@ -10,7 +10,7 @@ namespace geo {
 // Surface finishes understood by the shaders.
 enum Mat : uint8_t {
     kCastAlu, kMachined, kSteel, kDarkSteel, kTitanium, kStainless, kMagnesium, kResin, kRubber, kPlastic,
-    kBrass, kPiston, kCatBrick, kRadCore, kBraid, kChain, kSpring, kRedPaint, kGold, kCopper, kFloor, kCarbon, kGasket, kBelt, kMatCount
+    kBrass, kPiston, kCatBrick, kRadCore, kBraid, kChain, kSpring, kRedPaint, kGold, kCopper, kFloor, kCarbon, kGasket, kBelt, kBluePaint, kMatCount
 };
 
 // Rows of the live-data texture that a vertex can be bound to.
@@ -75,5 +75,9 @@ Mesh helix(float R, float r, float h, float turns, int sides = 10, int perTurn =
 
 // Welds nothing, reorders for the GPU caches.
 void optimize(Mesh& m);
+
+// Gives the corners of wide flat faces the direction of the face. Where such a face ends in a rounded edge its corners
+// lean a few degrees, and over a long triangle that shows as a streak of light.
+void flatten(Mesh& m, float minArea = 6e-5f, float maxAngle = 14);
 
 }  // namespace geo

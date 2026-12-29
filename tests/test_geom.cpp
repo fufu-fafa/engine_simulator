@@ -26,7 +26,8 @@ static void check(const char* name, const Mesh& m, double want, double tol) {
     std::printf("  %s %-34s volume %.5g (exact %.5g)  open edges %ld  flipped %ld  %zu triangles\n", ok ? "PASS" : "FAIL", name, vol, want, open, flipped, m.tris());
 }
 
-int main() {
+int main(int argc, char** argv) {          // lfa or civic: only the mesh toolkit and that machine
+    const std::string only = argc > 1 ? argv[1] : "";
     const float r = 0.04f, h = 0.1f;
     check("cylinder", cylinder(r, h, 96), kPiF * r * r * h, 0.01);
     check("tube", tube(r, 0.03f, h, 96), kPiF * (r * r - 0.0009) * h, 0.02);
@@ -50,26 +51,33 @@ int main() {
     check("dual contoured block with two bores", m, 0.12 * 0.08 * 0.1 - 2 * kPiF * 0.018 * 0.018 * 0.08, 0.005);
     int cut = 0; for (auto& v : m.v) cut += v.mat == kMachined;
     std::printf("  meshed in %.0f ms, %d of %zu vertices machined\n", ms, cut, m.v.size());
-    {   // The generated machine: equal-length manifolds, clear routing, and a different engine from the same code
+    {   // The generated machines: equal-length manifolds, clear routing, and a different engine from the same code
         auto req = [](const char* n, bool ok, double v, const char* u) { if (!ok) ++fails; std::printf("  %s %-44s %.4g %s\n", ok ? "PASS" : "FAIL", n, v, u); };
-        for (int variant = 0; variant < 2; ++variant) {
-            v10::EngineSpec sp;
-            if (variant) { sp.bankAngle = 90; sp.bore = 0.092; sp.stroke = 0.0752; sp.borePitch = 0.101; sp.primaryLen = 0.66; }
-            std::printf(variant ? "Generated variant: 90 degrees, 92 x 75.2 mm, 660 mm primaries\n" : "Generated engine\n");
+        const char* title[5] = {"Generated engine", "Generated variant: 90 degrees, 92 x 75.2 mm, 660 mm primaries", "Civic", "Civic, variant: 90 x 106 mm, header 520 + 480 mm, runners 200 mm, plenum 1.6 litres", "Civic, variant: 84 x 80 mm, header 420 + 345 mm, runners 330 mm, plenum 5 litres"};
+        for (int variant = 0; variant < 5; ++variant) {
+            const bool civic = variant > 1;
+            if (only == (civic ? "lfa" : "civic")) continue;
+            v10::EngineSpec sp = civic ? v10::civicK24() : v10::EngineSpec{};
+            if (variant == 1) { sp.bankAngle = 90; sp.bore = 0.092; sp.stroke = 0.0752; sp.borePitch = 0.101; sp.primaryLen = 0.66; }
+            if (variant == 3) { sp.bore = 0.090; sp.stroke = 0.106; sp.borePitch = 0.095; sp.primaryLen = 0.52; sp.secondaryLen = 0.48; sp.trumpetLen = 0.20; sp.plenumVol = 0.0016; }
+            if (variant == 4) { sp.bore = 0.084; sp.stroke = 0.080; sp.primaryLen = 0.42; sp.secondaryLen = 0.345; sp.trumpetLen = 0.33; sp.plenumVol = 0.0050; }
+            std::printf("%s\n", title[variant]);
             auto e = std::make_unique<v10::Engine>(sp);
             const auto a0 = std::chrono::steady_clock::now();
             const Assembly a = buildAssembly(sp, *e);
             const double sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - a0).count();
             float lo = 1e9f, hi = 0;
-            for (float l : a.headerLen) { lo = std::min(lo, l); hi = std::max(hi, l); }
-            req("spread between the ten primaries", hi - lo < 0.004f, (hi - lo) * 1e3, "mm");
+            for (int i = 0; i < sp.cylinders; ++i) { lo = std::min(lo, a.headerLen[i]); hi = std::max(hi, a.headerLen[i]); }
+            req(civic ? "spread between the four primaries" : "spread between the ten primaries", hi - lo < 0.004f, (hi - lo) * 1e3, "mm");
             req("mean developed length against the solver", std::fabs(0.5f * (lo + hi) - float(sp.primaryLen)) < 0.004f, 0.5 * (lo + hi) * 1e3, "mm");
+            if (civic) req("mean length of the secondaries against the solver", std::fabs(a.secondaryLen - float(sp.secondaryLen)) < 0.004f, a.secondaryLen * 1e3, "mm");
             req("clearance between tubes", a.headerGap > -0.004f, a.headerGap * 1e3, "mm");
             req("exhaust pipe length against the solver", std::fabs(a.pipeLen - float(sp.pipeLen)) < 0.004f, a.pipeLen * 1e3, "mm");
-            req("straight pipe's tail against the solver", std::fabs(a.openTail - float(sp.throughLen + sp.openTailLen)) < 0.004f, a.openTail * 1e3, "mm");
+            const double tail = civic ? sp.tipLen : sp.throughLen + sp.openTailLen;
+            req(civic ? "tailpipe against the solver" : "straight pipe's tail against the solver", std::fabs(a.openTail - float(tail)) < 0.004f, a.openTail * 1e3, "mm");
             size_t nan = 0, empty = 0;
             for (const Mesh& q : a.meshes) { empty += q.i.empty(); for (const Vertex& v : q.v) nan += !(std::fabs(v.p.x) < 50 && std::fabs(v.p.y) < 50 && std::fabs(v.p.z) < 50); }
-            req("parts generated", a.parts.size() > 100 && !empty, double(a.parts.size()), "");
+            req("parts generated", a.parts.size() > (civic ? 80 : 100) && !empty, double(a.parts.size()), "");
             req("invalid vertices", nan == 0, double(nan), "");
             // Every part must be a closed surface: capped sections and glass views rely on it
             std::vector<long> open(a.parts.size(), 0);

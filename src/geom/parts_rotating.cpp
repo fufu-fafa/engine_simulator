@@ -14,20 +14,21 @@ static Vec3 pinDir(float phi) { return {0, std::cos(phi), -std::sin(phi)}; }
 static Mesh crankMesh(const Datums& d, const EngineSpec& s) {   // drawn at theta = 0
     Sdf f(kDarkSteel, kSteel);
     const float rm = float(s.mainDia) * 0.5f, rp = float(s.pinDia) * 0.5f, R = d.R, P = d.pitch;
-    const float web = 0.0165f, pinHalf = d.stag + 0.0006f;
-    for (int j = 0; j <= kThrows; ++j) {
-        const float x = (2.5f - float(j)) * P;
-        f.cyl(Sdf::Add, {x - 0.0125f, 0, 0}, {x + 0.0125f, 0, 0}, rm, 0.001f, 0.0025f).finish(kSteel);
+    const bool vee = d.banks > 1;                 // two rods to a pin, so the webs between are thin and the pins hollow
+    const float pinHalf = 0.5f * float(d.banks) * d.rodW + 0.0006f, web = vee ? 0.0165f : 0.0205f, main = vee ? 0.0125f : 0.5f * P - pinHalf - web;
+    for (int j = 0; j <= d.throws; ++j) {
+        const float x = d.mainX(j);
+        f.cyl(Sdf::Add, {x - main, 0, 0}, {x + main, 0, 0}, rm, 0.001f, 0.0025f).finish(kSteel);
     }
-    for (int t = 0; t < kThrows; ++t) {
-        const float x = float(2 - t) * P;
+    for (int t = 0; t < d.throws; ++t) {
+        const float x = d.throwX(t);
         const Vec3 u = pinDir(float(v10::pinAngle0(s, t))), w = cross(Vec3{1, 0, 0}, u);
         f.cyl(Sdf::Add, Vec3{x - pinHalf, 0, 0} + u * R, Vec3{x + pinHalf, 0, 0} + u * R, rp, 0.001f, 0.0025f).finish(kSteel);
         for (int q = -1; q < 2; q += 2) {
             const float xc = x + float(q) * (pinHalf + 0.5f * web);
             // Web cheek with a fan-shaped counterweight opposite the pin
             std::vector<Vec2> o;
-            const float cw = 0.0745f, half = 1.08f;
+            const float cw = vee ? 0.0745f : 0.0780f, half = 1.08f;
             for (int k = 0; k <= 18; ++k) { const float g = -half + 2 * half * float(k) / 18; o.push_back({-cw * std::cos(g), -cw * std::sin(g)}); }   // counterweight arc
             for (int k = 0; k <= 12; ++k) { const float g = -1.25f + 2.5f * float(k) / 12; o.push_back({R + 0.0325f * std::cos(g), 0.0325f * std::sin(g)}); }                        // pin end
             // local x -> u (towards the pin), local y -> w, local z -> crank axis
@@ -36,19 +37,20 @@ static Mesh crankMesh(const Datums& d, const EngineSpec& s) {   // drawn at thet
             // Chamfer the shoulders and lighten the pin side
             f.cyl(Sdf::Sub, Vec3{xc - web, 0, 0} + u * (R * 0.36f), Vec3{xc + web, 0, 0} + u * (R * 0.36f), 0.0055f, 0, 0.002f);
         }
-        f.cyl(Sdf::Sub, Vec3{x - 0.045f, 0, 0} + u * (R + 0.002f), Vec3{x + 0.045f, 0, 0} + u * (R + 0.002f), 0.0085f, 0, 0.0015f).finish(kDarkSteel);   // hollow pin
-        for (int q = -1; q < 2; q += 2) f.cyl(Sdf::Sub, Vec3{x + float(q) * 0.5f * d.stag, 0, 0} + u * (R), Vec3{x + float(q) * 0.5f * d.stag, 0, 0} + u * (R + 0.03f), 0.0024f);   // oil holes
+        if (vee) f.cyl(Sdf::Sub, Vec3{x - 0.045f, 0, 0} + u * (R + 0.002f), Vec3{x + 0.045f, 0, 0} + u * (R + 0.002f), 0.0085f, 0, 0.0015f).finish(kDarkSteel);   // hollow pin
+        for (int q = -1; q < (vee ? 2 : 0); q += 2) f.cyl(Sdf::Sub, Vec3{x + float(q) * 0.5f * d.stag, 0, 0} + u * (R), Vec3{x + float(q) * 0.5f * d.stag, 0, 0} + u * (R + 0.03f), 0.0024f);   // oil holes
     }
     // Nose and rear flange
-    f.cyl(Sdf::Add, {2.5f * P, 0, 0}, {d.frontX + 0.086f, 0, 0}, 0.0205f, 0.001f, 0.003f).finish(kSteel);
-    f.cyl(Sdf::Add, {d.rearX - 0.006f, 0, 0}, {-2.5f * P, 0, 0}, 0.040f, 0.0015f, 0.004f).finish(kSteel);
+    f.cyl(Sdf::Add, {d.mainX(0), 0, 0}, {d.frontX + 0.086f, 0, 0}, 0.0205f, 0.001f, 0.003f).finish(kSteel);
+    f.cyl(Sdf::Add, {d.rearX - 0.006f, 0, 0}, {d.mainX(d.throws), 0, 0}, 0.040f, 0.0015f, 0.004f).finish(kSteel);
     for (int k = 0; k < 8; ++k) { const float g = 2 * kPiF * float(k) / 8; f.cyl(Sdf::Sub, {d.rearX - 0.02f, 0.030f * std::cos(g), 0.030f * std::sin(g)}, {d.rearX + 0.012f, 0.030f * std::cos(g), 0.030f * std::sin(g)}, 0.0048f); }
     return meshSdf(f, {0.0019f, 0.00009f});
 }
 
 static Mesh rodMesh(const Datums& d, const EngineSpec& s) {   // big end at the origin, small end at +Y, crank axis along x
-    Sdf f(kTitanium, kMachined);
-    const float rb = float(s.pinDia) * 0.5f, rs = float(s.wristDia) * 0.5f, L = d.L, w = 0.5f * d.stag - 0.0003f;
+    const Mat metal = s.machine == Machine::Civic ? kDarkSteel : kTitanium;
+    Sdf f(metal, kMachined);
+    const float rb = float(s.pinDia) * 0.5f, rs = float(s.wristDia) * 0.5f, L = d.L, w = 0.5f * d.rodW - 0.0003f;
     f.cyl(Sdf::Add, {-w, 0, 0}, {w, 0, 0}, rb + 0.0088f, 0.0015f);
     for (int q = -1; q < 2; q += 2) f.capsule(Sdf::Add, {0, -0.021f, float(q) * (rb + 0.0075f)}, {0, 0.018f, float(q) * (rb + 0.0072f)}, 0.0083f, 0.0080f, 0.006f);
     f.cyl(Sdf::Add, {-w, L, 0}, {w, L, 0}, rs + 0.0060f, 0.0015f);
@@ -57,7 +59,7 @@ static Mesh rodMesh(const Datums& d, const EngineSpec& s) {   // big end at the 
     const Xform m{{0, 0, 1}, {0, 1, 0}, {-1, 0, 0}, {}};      // polygon x -> world z
     f.prism(Sdf::Add, m, o, 0.0082f, 0.0012f, 0.010f);
     std::vector<Vec2> pk = {{-0.0088f, 0.044f}, {0.0088f, 0.044f}, {0.0048f, L - 0.028f}, {-0.0048f, L - 0.028f}};
-    for (int q = -1; q < 2; q += 2) { Xform p = m; p.T.x = float(q) * 0.0082f; f.prism(Sdf::Sub, p, pk, 0.0055f, 0.0028f, 0.002f).finish(kTitanium); }
+    for (int q = -1; q < 2; q += 2) { Xform p = m; p.T.x = float(q) * 0.0082f; f.prism(Sdf::Sub, p, pk, 0.0055f, 0.0028f, 0.002f).finish(metal); }
     f.cyl(Sdf::Sub, {-0.03f, 0, 0}, {0.03f, 0, 0}, rb + 0.0004f);
     f.cyl(Sdf::Sub, {-0.03f, L, 0}, {0.03f, L, 0}, rs + 0.0002f);
     f.half(Sdf::And, {1, 0, 0}, w).half(Sdf::And, {-1, 0, 0}, w);
@@ -92,7 +94,7 @@ static Mesh pistonMesh(const Datums& d, const EngineSpec& s) {   // wrist pin at
     const float top = d.R + d.L;                    // pin height at TDC
     for (int k = 0; k < 4; ++k) {
         const Datums::Valve v = d.valve(k);
-        const Vec3 c = v.seat - Vec3{0, top, 0} - v.axis * 0.0085f;
+        const Vec3 c = v.seat - Vec3{0, top, 0} - v.axis * (d.rockers ? 0.0150f : 0.0085f);      // room for the lift it has around dead centre
         f.cyl(Sdf::Sub, c, c + v.axis * 0.03f, float(k < 2 ? s.intake.dia : s.exhaust.dia) * 0.5f + 0.0014f, 0.0008f, 0.0008f);
     }
     (void)I; (void)E;
@@ -119,8 +121,7 @@ static Mesh valveMesh(float dia, float stem, float len) {   // face at y = 0, st
 }
 
 // Lobe outline whose lift over the base circle is the valve lift divided by the finger ratio.
-static std::vector<Vec2> lobeOutline(const v10::ValveSpec& v, const Datums& d) {
-    const v10::CamProfile cam(v);
+static std::vector<Vec2> lobeOutline(const v10::CamProfile& cam, const Datums& d) {
     std::vector<Vec2> o;
     for (int k = 0; k < 120; ++k) {
         const double b = 2 * v10::kPi * k / 120.0;                               // cam angle from the nose
@@ -146,6 +147,57 @@ static std::vector<Vec2> circle(float r, int n, Vec2 c = {}) { std::vector<Vec2>
 // Extrusion axis (+Z) turned onto the crank axis (+X); outline x -> up, y -> -z (direction of rotation).
 static const Xform kToCrank{{0, 1, 0}, {0, 0, -1}, {-1, 0, 0}, {}};
 
+constexpr float kShaftR = 0.0085f;       // rocker shaft
+
+// VTEC rocker: turns about its shaft at the origin, the valve along +Z, the cam above its roller. Two of them carry a
+// screw that presses on a valve; the one between follows the tall lobe and works both once the pins slide across.
+static Mesh rockerMesh(const Datums& d, bool valve) {
+    Sdf f(kDarkSteel, kSteel);
+    const Datums::Valve v = d.valve(0);
+    const float l = d.finger, zr = l - d.padOff, tip = dot(v.tip - v.pivot, v.axis), rr = 0.0085f, yr = tip + d.padH - rr, w = valve ? 0.0044f : 0.0052f;
+    f.cyl(Sdf::Add, {-w - 0.0015f, 0, 0}, {w + 0.0015f, 0, 0}, kShaftR + 0.0036f, 0.0008f);
+    for (int q = -1; q < 2; q += 2) f.capsule(Sdf::Add, {float(q) * w, 0.0010f, 0.0040f}, {float(q) * w, yr, zr}, 0.0026f, 0.0032f, 0.003f);       // cheeks on both sides of the roller
+    f.cyl(Sdf::Add, {-w - 0.0028f, yr, zr}, {w + 0.0028f, yr, zr}, 0.0040f, 0.0006f, 0.001f).finish(kSteel);
+    if (valve) {
+        f.box(Sdf::Add, translate(0, 0.5f * (yr + tip + 0.0070f), 0.5f * (zr + l) + 0.0052f), {w, 0.0042f, 0.5f * (l - zr) - 0.0042f}, 0.0016f, 0.003f);
+        f.cyl(Sdf::Add, {0, tip + 0.0022f, l}, {0, tip + 0.0125f, l}, 0.0062f, 0.0010f, 0.002f);
+    }
+    f.cyl(Sdf::Sub, {-0.02f, 0, 0}, {0.02f, 0, 0}, kShaftR + 0.0001f).finish(kSteel);
+    f.cyl(Sdf::Sub, {-w + 0.0012f, yr, zr}, {w - 0.0012f, yr, zr}, rr + 0.0012f).finish(kDarkSteel);
+    Mesh m = meshSdf(f, {0.0008f, 0.00004f});
+    m.append(cylinder(rr, 2 * w - 0.0030f, 32, 0.0005f).paint(kSteel), alignY({-w + 0.0015f, yr, zr}, {1, 0, 0}));
+    if (valve) {       // adjusting screw with its lock nut
+        m.append(cylinder(0.0031f, 0.0180f, 18, 0.0004f).paint(kSteel), translate(0, tip, l));
+        m.append(nut(0.0062f).paint(kMachined), translate(0, tip + 0.0126f, l));
+    }
+    return m;
+}
+
+// Bridges that hold the rocker shafts below and both camshafts above
+static Mesh holderMesh(const Datums& d) {
+    Sdf f(kCastAlu, kMachined);
+    const Vec3 I = d.valve(0).cam, E = d.valve(2).cam, pi = d.valve(0).pivot, pe = d.valve(2).pivot;
+    const float y0 = d.deck + 0.064f, top = I.y + 0.0265f;
+    for (int j = 0; j <= d.throws; ++j) {
+        const float x = clampf(d.mainX(j), -d.half + d.camEnd, d.half - d.camEnd), w = 0.0080f;
+        f.box(Sdf::Add, translate(x, 0.5f * (y0 + I.y) + 0.004f, 0.5f * (pi.z + pe.z)), {w, 0.5f * (I.y - y0) + 0.004f, 0.5f * (pe.z - pi.z) + 0.013f}, 0.002f, 0.004f);
+        for (const Vec3& cam : {I, E}) {
+            f.cyl(Sdf::Add, {x - w, cam.y, cam.z}, {x + w, cam.y, cam.z}, 0.0225f, 0.0015f, 0.005f);
+            const float side = cam.z < 0 ? -1.0f : 1.0f;
+            for (float z : {cam.z - side * 0.0225f, cam.z + side * 0.0185f}) f.cyl(Sdf::Add, {x, y0 + 0.004f, z}, {x, top - 0.006f, z}, 0.0072f, 0.001f, 0.004f);
+        }
+        f.box(Sdf::Add, translate(x, I.y + 0.0150f, 0.5f * (I.z + E.z)), {w - 0.001f, 0.0060f, 0.5f * (E.z - I.z)}, 0.002f, 0.006f);
+    }
+    for (const Vec3& cam : {I, E}) f.cyl(Sdf::Sub, {-d.half - 0.02f, cam.y, cam.z}, {d.half + 0.02f, cam.y, cam.z}, 0.0140f);
+    for (const Vec3& q : {pi, pe}) f.cyl(Sdf::Sub, {-d.half - 0.02f, q.y, q.z}, {d.half + 0.02f, q.y, q.z}, kShaftR + 0.0001f);
+    Mesh m = meshSdf(f, {0.0018f, 0.00010f});
+    for (int j = 0; j <= d.throws; ++j) for (const Vec3& cam : {I, E}) {
+        const float x = clampf(d.mainX(j), -d.half + d.camEnd, d.half - d.camEnd), side = cam.z < 0 ? -1.0f : 1.0f;
+        for (float z : {cam.z - side * 0.0225f, cam.z + side * 0.0185f}) m.append(hexBolt(0.0070f).paint(kSteel), translate(x, top - 0.0062f, z));
+    }
+    return m;
+}
+
 void buildRotating(BuildContext& c) {
     const Datums& d = c.d;
     const EngineSpec& s = c.s;
@@ -154,30 +206,37 @@ void buildRotating(BuildContext& c) {
     crank = crankMesh(d, s); rod = rodMesh(d, s); piston = pistonMesh(d, s);
     crank.bind(kFieldLump, [](const Vertex&) { return float(lump::kOilGallery); });
     // Timing sprockets on the nose: one row per bank
-    const float cp = 0.0080f;
+    const float cp = d.rockers ? 0.0064f : 0.0080f;
     float rCrank, rCam;
     const auto sc = sprocket(cp, 23, rCrank), sk = sprocket(cp, 46, rCam);
     const float xRow[2] = {d.frontX + 0.0115f, d.frontX + 0.0245f};
-    for (int b = 0; b < 2; ++b) crank.append(extrude(sc, 0.0052f, 0.0005f, {circle(0.0195f, 32)}).paint(kDarkSteel), translate(xRow[b] + 0.0026f, 0, 0) * kToCrank);
+    for (int b = 0; b < d.banks; ++b) crank.append(extrude(sc, 0.0052f, 0.0005f, {circle(d.rockers ? 0.0150f : 0.0195f, 32)}).paint(kDarkSteel), translate(xRow[b] + 0.0026f, 0, 0) * kToCrank);
     a.part("crankshaft", std::move(crank), gRotating, kClipCross, cSteel).anim = Anim::Crank;
     a.parts.back().explode = {0, -0.14f, 0};
 
     Part& pr = a.part("connecting rod", std::move(rod), gRotating, 0);
-    pr.anim = Anim::Rod; pr.count = kCyl;
+    pr.anim = Anim::Rod; pr.count = d.cylinders;
     piston.bind(kFieldLump, [](const Vertex&) { return float(lump::kPiston); });
     Part& pp = a.part("piston", std::move(piston), gRotating, 0);
-    pp.anim = Anim::Piston; pp.count = kCyl;
+    pp.anim = Anim::Piston; pp.count = d.cylinders;
 
-    // Valves with spring retainers; one mesh per side, twenty instances each
+    // Valves with spring retainers; one mesh per side, two instances for every cylinder
     for (int e = 0; e < 2; ++e) {
         const v10::ValveSpec& v = e ? s.exhaust : s.intake;
         Mesh m = valveMesh(float(v.dia), float(v.stem), d.stemLen);
         m.append(lathe({{0.0030f, 0}, {0.0070f, 0}, {0.0075f, 0.0022f}, {0.0128f, 0.0026f}, {0.0132f, 0.0044f}, {0.0066f, 0.0052f}, {0.0052f, 0.0066f}, {0.0030f, 0.0066f}}, 28).paint(kTitanium), translate(0, d.stemLen - 0.0112f, 0));
         if (e) m.bind(kFieldLump, [](const Vertex&) { return float(lump::kExValve); });
         Part& p = a.part(e ? "exhaust valve" : "intake valve", std::move(m), gValvetrain, 0);
-        p.anim = Anim::Valve; p.sub = e; p.count = 2 * kCyl;
+        p.anim = Anim::Valve; p.sub = e; p.count = 2 * d.cylinders;
         Part& q = a.part(e ? "exhaust spring" : "intake spring", helix(0.0112f, 0.00185f, 0.0345f, 6.6f, 9, 22).paint(kSpring), gValvetrain, 0);
-        q.anim = Anim::Spring; q.sub = e; q.count = 2 * kCyl;
+        q.anim = Anim::Spring; q.sub = e; q.count = 2 * d.cylinders;
+        if (d.rockers) {
+            Part& r = a.part(e ? "exhaust rocker" : "intake rocker", rockerMesh(d, true), gValvetrain, 0);
+            r.anim = Anim::Finger; r.sub = e; r.count = 2 * d.cylinders;
+            Part& h = a.part(e ? "VTEC exhaust rocker" : "VTEC intake rocker", rockerMesh(d, false), gValvetrain, 0);
+            h.anim = Anim::HighRocker; h.sub = e; h.count = d.cylinders;
+            continue;
+        }
         // Solid finger follower with a coated pad: pivot at the origin, valve tip along +Z
         Sdf f(kDarkSteel, kGold);
         const float l = d.finger;
@@ -189,46 +248,68 @@ void buildRotating(BuildContext& c) {
         f.capsule(Sdf::Sub, {0, -0.0068f, 0}, {0, -0.0069f, 0}, 0.0046f, 0.0046f);
         Mesh g = meshSdf(f, {0.0007f, 0.00004f});
         Part& r = a.part(e ? "exhaust finger" : "intake finger", std::move(g), gValvetrain, 0);
-        r.anim = Anim::Finger; r.sub = e; r.count = 2 * kCyl;
+        r.anim = Anim::Finger; r.sub = e; r.count = 2 * d.cylinders;
     }
-    // Pivot posts
+    // Pivot posts; or shafts for the rockers, in the holders that carry both camshafts
     Mesh posts;
-    for (int i = 0; i < kCyl; ++i) for (int k = 0; k < 4; ++k) { const auto v = d.valve(k); posts.append(lathe({{0, -0.016f}, {0.0052f, -0.016f}, {0.0052f, -0.007f}, {0.0040f, -0.005f}, {0.0040f, -0.003f}, {0, -0.0022f}}, 16).paint(kSteel), d.cyl(i) * alignY(v.pivot, v.axis)); }
-    a.part("follower pivots", std::move(posts), gValvetrain, kClipCross);
+    if (d.rockers) {
+        const Datums::Valve I = d.valve(0), E = d.valve(2);
+        for (const auto& v : {I, E}) posts.append(cylinder(kShaftR, 2 * d.half - 0.020f, 28, 0.0008f).paint(kSteel), alignY({-d.half + 0.010f, v.pivot.y, v.pivot.z}, {1, 0, 0}));
+        a.part("rocker shafts", std::move(posts), gValvetrain, kClipCross, cSteel).explode = {0, 0.225f, 0};
+        a.part("cam holders", holderMesh(d), gValvetrain, kClipCross, cAlu).explode = {0, 0.30f, 0};
+    } else {
+        for (int i = 0; i < d.cylinders; ++i) for (int k = 0; k < 4; ++k) { const auto v = d.valve(k); posts.append(lathe({{0, -0.016f}, {0.0052f, -0.016f}, {0.0052f, -0.007f}, {0.0040f, -0.005f}, {0.0040f, -0.003f}, {0, -0.0022f}}, 16).paint(kSteel), d.cyl(i) * alignY(v.pivot, v.axis)); }
+        a.part("follower pivots", std::move(posts), gValvetrain, kClipCross);
+    }
 
     // Camshafts, in a frame whose axis is x and whose origin is the cam centre
-    for (int b = 0; b < 2; ++b) for (int e = 0; e < 2; ++e) {
+    for (int b = 0; b < d.banks; ++b) for (int e = 0; e < 2; ++e) {
         const v10::ValveSpec& v = e ? s.exhaust : s.intake;
         const Xform k = d.bankMirror(b);
         const Vec3 cam = d.valve(e ? 2 : 0).cam, axis = d.valve(e ? 2 : 0).axis;
         const Vec3 down = -k.dir(axis);                                    // from the cam towards the follower pad
-        const auto lobe = lobeOutline(v, d);
+        const auto lobe = lobeOutline(v10::CamProfile(v), d);
         Mesh m = lathe({{0.0055f, -d.half + 0.006f}, {0.0115f, -d.half + 0.006f}, {0.0115f, d.half + 0.010f}, {0.0055f, d.half + 0.010f}}, 28).paint(kSteel).transformed(alignY({0, 0, 0}, {1, 0, 0}));
-        for (int j = 0; j <= kThrows; ++j) { const float x = clampf((2.5f - float(j)) * d.pitch + (b ? -0.5f : 0.5f) * d.stag, -d.half + 0.011f, d.half - 0.011f); m.append(cylinder(0.0138f, 0.0162f, 36).paint(kMachined), alignY({x - 0.0081f, 0, 0}, {1, 0, 0})); }
-        const double centre = e ? 0.5 * (s.exPhaseMin + s.exPhaseMax) : 0.5 * (s.inPhaseMin + s.inPhaseMax);
-        for (int t = 0; t < kThrows; ++t) {
-            const int i = 2 * t + b;
+        for (int j = 0; j <= d.throws; ++j) { const float x = clampf(d.mainX(j) + (b ? -0.5f : 0.5f) * d.stag, -d.half + d.camEnd, d.half - d.camEnd); m.append(cylinder(0.0138f, 0.0162f, 36).paint(kMachined), alignY({x - 0.0081f, 0, 0}, {1, 0, 0})); }
+        const double centre = s.camCentre(e);
+        for (int t = 0; t < d.throws; ++t) {
+            const int i = d.banks * t + b;
             const float at = float((v10::fireAngle(s, i) + 2 * v10::kPi + (e ? -centre : centre) * v10::kDeg) * 0.5);   // cam angle when this lobe points at its follower
             // Nose direction at theta = 0 is the follower direction turned back against the rotation
             const Vec3 nose = rotX(at).dir(down), side = cross(nose, Vec3{1, 0, 0});
+            if (d.rockers) {           // a mild lobe over each valve, the tall one for high revs between them
+                const auto low = lobeOutline(v10::CamProfile(e ? s.exhaustLow : s.intakeLow), d);
+                const Xform turn{nose, side, cross(nose, side), {d.cylX(i), 0, 0}};
+                for (int q = 0; q < 2; ++q) { Xform w = turn; w.T.x += d.valve(e ? 2 + q : q).seat.x; m.append(extrude(low, 0.0090f, 0.0005f).paint(kSteel), w * translate(0, 0, -0.0045f)); }
+                m.append(extrude(lobe, 0.0110f, 0.0005f).paint(kSteel), turn * translate(0, 0, -0.0055f));
+                continue;
+            }
             for (int q = 0; q < 2; ++q) {
                 const float x = d.cyl(i).point(d.valve(e ? 2 + q : q).seat).x;
                 m.append(extrude(lobe, 0.0125f, 0.0005f).paint(kSteel), Xform{nose, side, cross(nose, side), {x, 0, 0}} * translate(0, 0, -0.00625f));
             }
         }
-        // Phaser: sprocket ring, housing and vane cover
-        Mesh ph = extrude(sk, 0.0052f, 0.0005f, {circle(0.020f, 40)}).paint(kDarkSteel).transformed(translate(xRow[b] + 0.0026f, 0, 0) * kToCrank);
-        ph.append(lathe({{0, 0}, {0.0395f, 0}, {0.0415f, 0.002f}, {0.0415f, 0.0135f}, {0.0395f, 0.0155f}, {0.018f, 0.0165f}, {0.016f, 0.0205f}, {0, 0.0205f}}, 48).paint(kMachined), alignY({xRow[b] + 0.0028f, 0, 0}, {1, 0, 0}));
-        for (int j = 0; j < 5; ++j) { const float g = 2 * kPiF * float(j) / 5; ph.append(capScrew(0.0045f).paint(kDarkSteel), alignY({xRow[b] + 0.0180f, 0.030f * std::cos(g), 0.030f * std::sin(g)}, {1, 0, 0})); }
-        ph.append(hexBolt(0.0095f).paint(kDarkSteel), alignY({xRow[b] + 0.0225f, 0, 0}, {1, 0, 0}));
-        m.append(ph);
+        if (d.rockers && e) {           // plain sprocket: only the intake camshaft can be turned against the chain
+            Mesh ph = extrude(sk, 0.0052f, 0.0005f, {circle(0.0330f, 40)}).paint(kDarkSteel).transformed(translate(xRow[b] + 0.0026f, 0, 0) * kToCrank);
+            ph.append(lathe({{0, 0}, {0.0200f, 0}, {0.0350f, 0.0010f}, {0.0350f, 0.0040f}, {0.0200f, 0.0060f}, {0.0160f, 0.0085f}, {0, 0.0085f}}, 48).paint(kDarkSteel), alignY({xRow[b] - 0.0024f, 0, 0}, {1, 0, 0}));
+            ph.append(hexBolt(0.0110f).paint(kSteel), alignY({xRow[b] + 0.0060f, 0, 0}, {1, 0, 0}));
+            m.append(ph);
+        } else {
+            // Phaser: sprocket ring, housing and vane cover
+            Mesh ph = extrude(sk, 0.0052f, 0.0005f, {circle(0.020f, 40)}).paint(kDarkSteel).transformed(translate(xRow[b] + 0.0026f, 0, 0) * kToCrank);
+            ph.append(lathe({{0, 0}, {0.0395f, 0}, {0.0415f, 0.002f}, {0.0415f, 0.0135f}, {0.0395f, 0.0155f}, {0.018f, 0.0165f}, {0.016f, 0.0205f}, {0, 0.0205f}}, 48).paint(kMachined), alignY({xRow[b] + 0.0028f, 0, 0}, {1, 0, 0}));
+            for (int j = 0; j < 5; ++j) { const float g = 2 * kPiF * float(j) / 5; ph.append(capScrew(0.0045f).paint(kDarkSteel), alignY({xRow[b] + 0.0180f, 0.030f * std::cos(g), 0.030f * std::sin(g)}, {1, 0, 0})); }
+            ph.append(hexBolt(0.0095f).paint(kDarkSteel), alignY({xRow[b] + 0.0225f, 0, 0}, {1, 0, 0}));
+            m.append(ph);
+        }
         m.bind(kFieldLump, [](const Vertex&) { return float(lump::kOilGallery); });
-        Part& p = a.part(b ? (e ? "left exhaust camshaft" : "left intake camshaft") : (e ? "right exhaust camshaft" : "right intake camshaft"), std::move(m), gValvetrain, kClipCross, cSteel);
+        const char* name = d.banks < 2 ? (e ? "exhaust camshaft" : "intake camshaft") : b ? (e ? "left exhaust camshaft" : "left intake camshaft") : (e ? "right exhaust camshaft" : "right intake camshaft");
+        Part& p = a.part(name, std::move(m), gValvetrain, kClipCross, cSteel);
         p.anim = Anim::Cam; p.idx = b; p.sub = e; p.rest = translate(k.point(cam)); p.explode = k.Y * 0.27f;
     }
 
     // Timing chain per bank: tangent run over crank, exhaust and intake sprockets, with a slightly bowed slack side
-    for (int b = 0; b < 2; ++b) {
+    for (int b = 0; b < d.banks; ++b) {
         const Xform k = d.bankMirror(b);
         struct W { Vec2 c; float r; };
         const Vec3 pi = k.point(d.valve(0).cam), pe = k.point(d.valve(2).cam);
@@ -257,12 +338,13 @@ void buildRotating(BuildContext& c) {
         // Alternating inner and outer links as two instanced meshes
         for (int o = 0; o < 2; ++o) {
             std::vector<Vec2> pl;
-            for (int j = 0; j < 9; ++j) { const float g = -kPiF / 2 + kPiF * float(j) / 8; pl.push_back({loop.pitch * 0.5f + 0.0033f * std::cos(g), 0.0033f * std::sin(g)}); }
-            for (int j = 0; j < 9; ++j) { const float g = kPiF / 2 + kPiF * float(j) / 8; pl.push_back({-loop.pitch * 0.5f + 0.0033f * std::cos(g), 0.0033f * std::sin(g)}); }
+            const float plate = 0.0033f * cp / 0.0080f, pin = 0.0025f * cp / 0.0080f;
+            for (int j = 0; j < 9; ++j) { const float g = -kPiF / 2 + kPiF * float(j) / 8; pl.push_back({loop.pitch * 0.5f + plate * std::cos(g), plate * std::sin(g)}); }
+            for (int j = 0; j < 9; ++j) { const float g = kPiF / 2 + kPiF * float(j) / 8; pl.push_back({-loop.pitch * 0.5f + plate * std::cos(g), plate * std::sin(g)}); }
             Mesh m;
             const float off = o ? 0.0042f : 0.0028f;
             for (int q = -1; q < 2; q += 2) m.append(extrude(pl, 0.0011f, 0.0002f).paint(kChain), translate(0, 0, float(q) * off - 0.00055f));
-            if (!o) for (int q = -1; q < 2; q += 2) m.append(cylinder(0.0025f, 0.0056f, 12, 0.0002f).paint(kSteel), translate(float(q) * loop.pitch * 0.5f, 0, 0) * alignY({0, 0, -0.0028f}, {0, 0, 1}));
+            if (!o) for (int q = -1; q < 2; q += 2) m.append(cylinder(pin, 0.0056f, 12, 0.0002f).paint(kSteel), translate(float(q) * loop.pitch * 0.5f, 0, 0) * alignY({0, 0, -0.0028f}, {0, 0, 1}));
             Part& p = a.part(o ? "chain outer links" : "chain inner links", std::move(m), gFront, gfx::kNoShadow | kClipCross);
             p.anim = Anim::Chain; p.idx = b; p.sub = o; p.count = loop.links / 2; p.explode = {0.17f, 0, 0};
         }

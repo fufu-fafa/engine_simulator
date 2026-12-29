@@ -18,7 +18,10 @@ int main(int argc, char** argv) {
     bool prof = false;
     v10::EngineSpec spec;
     std::vector<std::pair<std::string, std::string>> set;
-    ViewOptions v; Camera cam = presets()[1].cam;
+    ViewOptions v; Camera cam;
+    for (int i = 1; i + 1 < argc; ++i) if (!std::strcmp(argv[i], "-car") && !std::strcmp(argv[i + 1], "civic")) spec = v10::civicK24();
+    const std::vector<Preset>& views = presets(spec.machine);
+    cam = views[1].cam;
     std::vector<std::string> shots;                    // several views from one build: "name:preset"
     for (int i = 1; i < argc; ++i) {
         auto is = [&](const char* k) { return !std::strcmp(argv[i], k); };
@@ -30,11 +33,12 @@ int main(int argc, char** argv) {
         else if (is("-warm")) warm = num();
         else if (is("-heat")) thermalRate = num();
         else if (is("-frames")) frames = int(num());
-        else if (is("-preset")) { const int p = int(num()); cam = presets()[size_t(p)].cam; v = presets()[size_t(p)].view; }
+        else if (is("-preset")) { const int p = int(num()); cam = views[size_t(p)].cam; v = views[size_t(p)].view; }
         else if (is("-at")) { cam.at.x = num(); cam.at.y = num(); cam.at.z = num(); }
         else if (is("-orbit")) { cam.yaw = num(); cam.pitch = num(); cam.dist = num(); }
         else if (is("-mode")) v.mode = int(num());
         else if (is("-xray")) v.xray = true;
+        else if (is("-car")) ++i;                      // dealt with above
         else if (is("-straight")) spec.straightPipe = true;
         else if (is("-scale")) scale = num();
         else if (is("-prof")) prof = true;
@@ -92,7 +96,7 @@ int main(int argc, char** argv) {
     for (auto& c : cost) std::printf("  %-12s %5.2f ms\n", c.first.c_str(), c.second);
     for (const std::string& s : shots) {
         const size_t c = s.find(':');
-        const Preset& p = presets()[size_t(atoi(s.substr(c + 1).c_str()))];
+        const Preset& p = views[size_t(atoi(s.substr(c + 1).c_str()))];
         cam = p.cam; const int mode = v.mode; v = p.view; v.mode = mode;
         take(out + "_" + s.substr(0, c) + ".png");
     }

@@ -10,16 +10,18 @@ using v10::clampv;
 
 static constexpr float kPi1 = 3.14159265f;
 
-static const double kRpmMax = 10000;
+static bool civic(const v10::EngineSpec& s) { return s.machine == v10::Machine::Civic; }
 
 // ---- Instrument cluster -----------------------------------------------------------------------------------
 static void tachometer(ImDrawList* d, ImVec2 c, float r, const Snapshot& s, double limit) {
     const float a0 = 0.75f * kPi1, sw = 1.5f * kPi1;
+    const int marks = 2 * int(std::ceil((s.spec.fuelCut + 400) / 1000));         // one every 500 rpm
+    const double kRpmMax = 500.0 * marks;
     auto ang = [&](double rpm) { return a0 + sw * float(clampv(rpm / kRpmMax, 0.0, 1.0)); };
     d->PathArcTo(c, r, a0, a0 + sw, 64); d->PathStroke(rgb(0xffffff, 34), 0, 4);
     d->PathArcTo(c, r, ang(s.spec.redline), a0 + sw, 16); d->PathStroke(rgb(0xdc3c3d), 0, 4);
     if (s.rpm > 30) { d->PathArcTo(c, r, a0, ang(s.rpm), 64); d->PathStroke(s.rpm > s.spec.redline ? kBad : rgb(0xf2f3f5), 0, 4); }
-    for (int k = 0; k <= 20; ++k) {
+    for (int k = 0; k <= marks; ++k) {
         const float a = ang(k * 500), q = std::cos(a), w = std::sin(a), in = k & 1 ? r - 10 : r - 14;
         d->AddLine({c.x + q * (r - 6), c.y + w * (r - 6)}, {c.x + q * in, c.y + w * in}, k * 500 >= s.spec.redline ? kBad : rgb(0xffffff, k & 1 ? 90 : 190), k & 1 ? 1.0f : 1.6f);
         if (!(k & 1)) { char b[8]; std::snprintf(b, sizeof b, "%d", k / 2); text(d, fonts.num, 13, {c.x + q * (r - 24), c.y + w * (r - 24) - 7}, kInk2, b, 0.5f); }
@@ -52,7 +54,8 @@ static void cluster(HudState& h, SimThread& sim, const Snapshot& s, ImVec2 scr) 
     if (sim.cranking()) button("Cranking", {112, 44});
     else if (!on || !run) { if (button("Start engine", {112, 44}, true)) sim.crank(); }
     else if (button("Stop engine", {112, 44})) sim.key(false);
-    const char* state = !on ? (run ? "Running down" : "Ignition off") : sim.cranking() ? "Starter engaged" : s.ecu.limiter ? "Fuel cut at the limiter" : s.ecu.overrun ? "Overrun, fuel cut" : run ? "Running" : "Ignition on";
+    const bool vtec = run && s.ecu.vtec;
+    const char* state = !on ? (run ? "Running down" : "Ignition off") : sim.cranking() ? "Starter engaged" : s.ecu.limiter ? "Fuel cut at the limiter" : s.ecu.overrun ? "Overrun, fuel cut" : vtec ? "Running on the big lobes" : run ? "Running" : "Ignition on";
     text(d, fonts.text, 11.5f, {o.x + 72, o.y + 68}, kInk2, state, 0.5f);
     ImGui::SetCursorPos({16, 92}); ImGui::BeginChild("slow", {112, 74});
     double inv = h.slow;
@@ -88,7 +91,7 @@ static void cluster(HudState& h, SimThread& sim, const Snapshot& s, ImVec2 scr) 
     stat(d, at(2, 0), "Cylinder filling", strf("%.0f", run ? 100 * m.ve : 0.0), "%");
     stat(d, at(0, 1), "Air to fuel, \xCE\xBB", run && !s.ecu.fuelCut ? strf("%.2f", std::min(m.lambda, 2.99)) : std::string("-"), "");
     stat(d, at(1, 1), "Fuel", strf("%.1f", m.fuelflow * 3600 / 0.745), "L/h");
-    stat(d, at(2, 1), "Exhaust ports", strf("%.0f", run ? m.egt - 273.15 : h.pipes.empty() ? 25.0 : s.gas[h.pipes[size_t(h.iPrimary[0])].o][1] - 273.15), "\xC2\xB0""C");
+    stat(d, at(2, 1), "Exhaust ports", strf("%.0f", run ? m.egt - 273.15 : h.pipes.empty() ? 25.0 : s.gas[h.pipes[size_t(h.exhaust[0][0])].o][1] - 273.15), "\xC2\xB0""C");
     stat(d, at(0, 2), "Coolant", strf("%.0f", Tc), "\xC2\xB0""C", Tc > 118 ? 2 : Tc > 108 ? 1 : 0);
     stat(d, at(1, 2), "Oil", strf("%.0f", To), "\xC2\xB0""C", To > 150 ? 2 : To > 138 ? 1 : 0);
     stat(d, at(2, 2), "Oil pressure", strf("%.1f", s.oilPressure * 1e-5), "bar", run && s.oilPressure < 0.8e5 ? 2 : 0);
@@ -99,7 +102,7 @@ static void cluster(HudState& h, SimThread& sim, const Snapshot& s, ImVec2 scr) 
     if (s.thermal.boil > 0.05) warn.push_back({2, "Coolant boiling"});
     if (s.thermal.coolantLost > 0.05) warn.push_back({1, strf("%.1f kg of coolant vented", s.thermal.coolantLost)});
     int knocks = 0, floats = 0, mis = 0;
-    for (const auto& c : s.cyl) { knocks += c.last.knock; floats += c.floating; mis += run && on && !s.ecu.fuelCut && c.last.misfire; }
+    for (int i = 0; i < s.spec.cylinders; ++i) { const auto& c = s.cyl[i]; knocks += c.last.knock; floats += c.floating; mis += run && on && !s.ecu.fuelCut && c.last.misfire; }
     if (run && knocks) warn.push_back({1, strf("Knock in %d cylinder%s", knocks, knocks > 1 ? "s" : "")});
     if (floats) warn.push_back({2, "Valve float"});
     if (on && !run && !sim.cranking() && h.load == 3 && !h.sim.ctl.autoShift && s.car.gear > 0) warn.push_back({1, h.sim.ctl.clutch > 0.9 ? "Stalled: start it again" : "Stalled: press the clutch, then start"});
@@ -128,14 +131,16 @@ static void controls(HudState& h, SimThread& sim, const Snapshot& s, ImVec2 scr)
     v10::Controls& c = h.sim.ctl;
     beginPanel("controls", {14, 14}, {272, scr.y - 28}, true);
     const float halfW = (ImGui::GetContentRegionAvail().x - 8) / 2;
+    const bool honda = civic(s.spec);
+    if (honda) { heading("Honda Civic K24"); note("Dave Pratte's 1993 hatchback, the race car of Modified Magazine: stock K24A2, Skunk2 cams, 4-2-1 header. 248 hp at the wheels."); }
     heading("Load on the engine");
     segmented("load", {"Free", "Dyno", "Sweep", "Road"}, &h.load);
     static const v10::LoadMode modes[] = {v10::LoadMode::Neutral, v10::LoadMode::DynoHold, v10::LoadMode::DynoSweep, v10::LoadMode::Road};
     if (h.load == 0) note("Nothing connected. The throttle only has to spin the engine itself.");
-    if (h.load == 1) { slider("Hold speed at", &h.dynoRpm, 800, 9400, "%.0f rpm", 4000); note("The brake holds this speed. Open the throttle to load the engine."); }
-    if (h.load == 2) { if (c.mode != v10::LoadMode::DynoSweep || s.sweepDone) { if (button("Run full-load sweep", {-1, 30}, true)) { h.wantSweep = true; h.tab = 2; h.instruments = true; } } else { row("Sweeping at", "%.0f rpm", s.sweepRpm); } note("Full throttle from 1,500 to 9,400 rpm. The result appears under Dyno."); }
+    if (h.load == 1) { slider("Hold speed at", &h.dynoRpm, 800, s.spec.holdTop(), "%.0f rpm", 4000); note("The brake holds this speed. Open the throttle to load the engine."); }
+    if (h.load == 2) { if (c.mode != v10::LoadMode::DynoSweep || s.sweepDone) { if (button("Run full-load sweep", {-1, 30}, true)) { h.wantSweep = true; h.tab = 2; h.instruments = true; } } else { row("Sweeping at", "%.0f rpm", s.sweepRpm); } note(strf("Full throttle from 1,500 to %d,%03d rpm. The result appears under Dyno.", int(c.sweepTo) / 1000, int(c.sweepTo) % 1000).c_str()); }
     if (h.load == 3) {
-        row("Speed", "%.0f km/h", s.car.v * 3.6); row("Acceleration", "%.2f g", s.car.accel / 9.81); row("Rear wheel slip", "%.1f %%", 100 * s.car.slip);
+        row("Speed", "%.0f km/h", s.car.v * 3.6); row("Acceleration", "%.2f g", s.car.accel / 9.81); row(s.spec.frontDrive ? "Front wheel slip" : "Rear wheel slip", "%.1f %%", 100 * s.car.slip);
         slider("Brake", &c.brake, 0, 1, "%.2f", 0);
         // Shows the pedal where the gearbox has it. Out of gear there is nothing to disconnect, so it is up unless pressed.
         double foot = s.car.gear > 0 || s.car.shifting() ? 1 - s.car.clutch : c.clutch;
@@ -149,19 +154,20 @@ static void controls(HudState& h, SimThread& sim, const Snapshot& s, ImVec2 scr)
     c.mode = modes[h.load]; c.dynoRpm = h.dynoRpm; c.manualClutch = !c.autoShift;
 
     heading("Exhaust");
-    int ex = h.sim.straightPipe; if (segmented("exhaust", {"Stock", "Straight pipe"}, &ex)) h.sim.straightPipe = ex == 1;
-    if (h.sim.straightPipe) note("Catalysts, sub muffler and silencer are cut out. Each bank breathes through one open pipe: a little more power, and very loud.");
+    int ex = h.sim.straightPipe; if (segmented("exhaust", {honda ? "Silenced" : "Stock", "Straight pipe"}, &ex)) h.sim.straightPipe = ex == 1;
+    if (honda) note(h.sim.straightPipe ? "Resonator and muffler are cut out: three metres of open three-inch pipe behind the header. No street would have it." : "Header, resonator and muffler, no catalyst: the car as it raced.");
+    else if (h.sim.straightPipe) note("Catalysts, sub muffler and silencer are cut out. Each bank breathes through one open pipe: a little more power, and very loud.");
     else { int fl = c.exhaustFlap + 1; note("Muffler bypass"); if (segmented("flap", {"Automatic", "Closed", "Open"}, &fl)) c.exhaustFlap = fl - 1; }
 
     heading("Engine management");
     bool autoL = c.lambda <= 0; if (toggle("Automatic mixture", &autoL)) c.lambda = autoL ? 0 : 1.0;
     if (!autoL) slider("Air to fuel, \xCE\xBB", &c.lambda, 0.70, 1.40, "%.2f", 1.0);
     slider("Ignition timing", &c.sparkTrim, -20, 20, "%+.0f\xC2\xB0", 0);
-    slider("Fuel octane", &h.sim.octane, 80, 105, "%.0f RON", 100);
+    slider("Fuel octane", &h.sim.octane, 80, 105, "%.0f RON", v10::specOf(s.spec.machine).fuelRON);
     if (c.limiter <= 0) c.limiter = s.spec.fuelCut;
     slider("Rev limiter", &c.limiter, 6000, 14000, "%.0f rpm", s.spec.fuelCut);
     slider("Cycle-to-cycle variation", &h.sim.cyclic, 0, 0.2, "%.3f", 0.055);
-    int fn = c.fans + 1; ImGui::Dummy({0, 1}); note("Radiator fans"); if (segmented("fans", {"Automatic", "Off", "Full"}, &fn)) c.fans = fn - 1;
+    int fn = c.fans + 1; ImGui::Dummy({0, 1}); note(honda ? "Radiator fan" : "Radiator fans"); if (segmented("fans", {"Automatic", "Off", "Full"}, &fn)) c.fans = fn - 1;
 
     heading("Surroundings");
     double ta = c.Tamb - 273.15; if (slider("Air temperature", &ta, -20, 45, "%.0f \xC2\xB0""C", 25)) c.Tamb = ta + 273.15;
@@ -192,12 +198,13 @@ static std::string degLabel(double x) { return strf("%+.0f\xC2\xB0 from firing T
 
 static void tabCylinders(HudState& h, const Snapshot& s) {
     ImDrawList* d = ImGui::GetWindowDrawList();
-    note("Pick a cylinder. Odd numbers are the right bank, front to rear.");
-    const float w = ImGui::GetContentRegionAvail().x, q = (w - 4 * 6) / 5;
+    const int banks = s.spec.banks, throws = s.spec.throws, count = s.spec.cylinders;
+    note(banks > 1 ? "Pick a cylinder. Odd numbers are the right bank, front to rear." : "Pick a cylinder. Number 1 is next to the timing chain, on the right of the car.");
+    const float w = ImGui::GetContentRegionAvail().x, q = (w - float(throws - 1) * 6) / float(throws);
     const ImVec2 o = ImGui::GetCursorScreenPos();
-    double top = 1e5; for (const auto& c : s.cyl) top = std::max(top, c.last.pMax);
-    for (int i = 0; i < kCyl; ++i) {
-        const ImVec2 p{o.x + float(i / 2) * (q + 6), o.y + float(1 - i % 2) * 44};
+    double top = 1e5; for (int i = 0; i < count; ++i) top = std::max(top, s.cyl[i].last.pMax);
+    for (int i = 0; i < count; ++i) {
+        const ImVec2 p{o.x + float(i / banks) * (q + 6), o.y + float(banks > 1 ? 1 - i % 2 : 0) * 44};        // in line: as seen from the front of the car
         ImGui::SetCursorScreenPos(p); ImGui::PushID(i);
         if (ImGui::InvisibleButton("c", {q, 38})) h.cylinder = i;
         ImGui::PopID();
@@ -209,18 +216,18 @@ static void tabCylinders(HudState& h, const Snapshot& s) {
         d->AddRectFilled({p.x + 7, p.y + 28}, {p.x + q - 7, p.y + 31}, rgb(0xffffff, 26), 2);
         if (!c.last.misfire && c.last.pMax > 0) d->AddRectFilled({p.x + 7, p.y + 28}, {p.x + 7 + f, p.y + 31}, c.last.knock ? kWarn : sel ? kBlue : rgb(0xffffff, 130), 2);
     }
-    ImGui::SetCursorScreenPos({o.x, o.y + 90});
+    ImGui::SetCursorScreenPos({o.x, o.y + 2 + 44 * float(banks)});
     if (s.metrics.rpm <= 0) { note("Start the engine to see the pressure in its cylinders."); return; }
     const int i = h.cylinder; const auto& L = s.cyl[i].last;
-    double hi = 30; for (const auto& t : s.traceP) for (float v : t) hi = std::max(hi, double(v) * 1e-5);
+    double hi = 30; for (int k = 0; k < count; ++k) for (float v : s.traceP[k]) hi = std::max(hi, double(v) * 1e-5);
     hi = std::ceil(hi * 1.06 / 10) * 10;
     auto wave = [&](const float* t, double k) { std::vector<ImVec2> v; for (int b = 360; b < 1080; b += 2) v.push_back({float(b - 720), float(t[b % 720] * k)}); return v; };
     {
         Plot p("pcyl", "Pressure in every cylinder", "bar", 190, -360, 360, 0, hi, "crank angle, degrees from firing TDC");
-        for (int k = 0; k < kCyl; ++k) if (k != i) p.line(wave(s.traceP[k], 1e-5), rgb(0xffffff, 46), 1.0f);
+        for (int k = 0; k < count; ++k) if (k != i) p.line(wave(s.traceP[k], 1e-5), rgb(0xffffff, 46), 1.0f);
         p.line(wave(s.traceP[i], 1e-5), kBlue, 2);
         const std::string a = strf("Cylinder %d", i + 1);
-        p.legend({{a.c_str(), kBlue}, {"other nine", rgb(0xffffff, 110)}});
+        p.legend({{a.c_str(), kBlue}, {count > 4 ? "other nine" : "other three", rgb(0xffffff, 110)}});
         if (p.hovered()) { const int b = (int(p.hoverX()) + 1440) % 720; p.readout({{kBlue, strf("%.1f bar", s.traceP[i][b] * 1e-5)}}, degLabel(p.hoverX()).c_str()); }
     }
     ImGui::Dummy({0, 4});
@@ -247,7 +254,11 @@ static void tabBreathing(HudState& h, const Snapshot& s) {
     const int i = h.cylinder;
     note(strf("Cylinder %d. Pressure waves in tuned pipes push extra air in and pull exhaust out. Slow time down to watch them travel.", i + 1).c_str());
     const auto& sp = s.spec;
-    const double io = 360 + s.inPhase - 0.5 * sp.intake.duration, ic = io + sp.intake.duration, eo = 360 - s.exPhase - 0.5 * sp.exhaust.duration, ec = eo + sp.exhaust.duration;
+    const bool small = sp.vtecRpm > 0 && !s.ecu.vtec;
+    // The Civic's race lobes have long, gentle ramps: what counts as open there is a millimetre of lift, as cam makers have it
+    const auto span = [&](double lift, double whole) { if (sp.vtecRpm <= 0) return whole; v10::CamProfile c(v10::Lobe{lift, whole}); double a = 0, y, dy; do { a += 0.5; c.eval(a * v10::kDeg, y, dy); } while (y > 0.001); return 2 * a; };
+    const double din = small ? span(sp.intakeLow.lift, sp.intakeLow.duration) : span(sp.intake.lift, sp.intake.duration), dex = small ? span(sp.exhaustLow.lift, sp.exhaustLow.duration) : span(sp.exhaust.lift, sp.exhaust.duration);
+    const double io = 360 + s.inPhase - 0.5 * din, ic = io + din, eo = 360 - s.exPhase - 0.5 * dex, ec = eo + dex;
     double hi = 1.6, lo = 0.6;
     for (int b = 0; b < 720; ++b) { hi = std::max({hi, double(s.traceIn[i][b]) * 1e-5, double(s.traceEx[i][b]) * 1e-5}); lo = std::min({lo, double(s.traceIn[i][b]) * 1e-5, double(s.traceEx[i][b]) * 1e-5}); }
     hi = std::ceil(hi * 5) / 5; lo = std::floor(lo * 5) / 5;
@@ -264,10 +275,14 @@ static void tabBreathing(HudState& h, const Snapshot& s) {
     if (!h.pipes.empty()) {
         std::vector<ImVec2> v; double x = 0;
         auto run = [&](int id) { const v10::Pipe& q = h.pipes[size_t(id)]; for (int k = 0; k < q.n; ++k) v.push_back({float(x + (k + 0.5) * q.dx), float(s.gas[q.o + k][0] * 1e-5)}); x += q.def.length; };
-        run(h.iPrimary[i]); const double x1 = x; run(h.iExh[i % 2]);
+        std::vector<double> joint;
+        for (int id : h.exhaust[i]) { joint.push_back(x); run(id); }
+        const double x1 = joint.back();
         double a = 0.8, b = 1.3; for (auto& q : v) { a = std::min(a, double(q.y)); b = std::max(b, double(q.y)); }
         Plot p("expipe", "Along the exhaust, right now", "bar", 170, 0, x, std::floor(a * 10) / 10, std::ceil(b * 5) / 5, "metres from the valve");
-        p.line(v, kOrange, 2, false); p.vline(x1, "merge"); if (!sp.straightPipe) { p.vline(x1 + sp.catStart, "catalyst"); p.vline(x1 + sp.subStart, "sub muffler"); }
+        p.line(v, kOrange, 2, false);
+        if (civic(sp)) { p.vline(joint[1], "2 to 1"); p.vline(x1, "2 to 1"); if (!sp.straightPipe) { p.vline(x1 + sp.subStart, "resonator"); p.vline(x1 + sp.mufStart, "muffler"); } }
+        else { p.vline(x1, "merge"); if (!sp.straightPipe) { p.vline(x1 + sp.catStart, "catalyst"); p.vline(x1 + sp.subStart, "sub muffler"); } }
         if (p.hovered() && !v.empty()) { size_t k = 0; while (k + 1 < v.size() && v[k].x < p.hoverX()) ++k; p.readout({{kOrange, strf("%.3f bar", v[k].y)}}, strf("%.2f m", v[k].x).c_str()); }
     }
     ImGui::Dummy({0, 4});
@@ -276,9 +291,10 @@ static void tabBreathing(HudState& h, const Snapshot& s) {
         for (int k = 0; k < t.n; ++k) v.push_back({float((k + 0.5) * t.dx), float(s.gas[t.o + k][0] * 1e-5)});
         for (int k = 0; k < q.n; ++k) v.push_back({float(t.def.length + (k + 0.5) * q.dx), float(s.gas[q.o + k][0] * 1e-5)});
         double a = 0.9, b = 1.1; for (auto& z : v) { a = std::min(a, double(z.y)); b = std::max(b, double(z.y)); }
-        Plot p("inpipe", "Along the intake runner, right now", "bar", 150, 0, t.def.length + q.def.length, std::floor(a * 10) / 10, std::ceil(b * 10) / 10, "metres from the trumpet mouth");
-        p.line(v, kBlue); p.vline(t.def.length, "throttle plate");
+        Plot p("inpipe", "Along the intake runner, right now", "bar", 150, 0, t.def.length + q.def.length, std::floor(a * 10) / 10, std::ceil(b * 10) / 10, civic(sp) ? "metres from the plenum" : "metres from the trumpet mouth");
+        p.line(v, kBlue); p.vline(t.def.length, civic(sp) ? "cylinder head" : "throttle plate");
     }
+    if (sp.vtecRpm > 0) row("Camshaft lobes", "%s", s.ecu.vtec ? "big, for high revs" : "small, for low revs");
     row("Intake opens / closes", "%.0f\xC2\xB0 before / %.0f\xC2\xB0 after", 360 - io, ic - 540);
     row("Exhaust opens / closes", "%.0f\xC2\xB0 before / %.0f\xC2\xB0 after", 180 - eo, ec - 360);
 }
@@ -298,34 +314,41 @@ static void tabDyno(HudState& h, SimThread& sim, const Snapshot& s) {
     const auto pts = sim.dyno();
     if (h.load != 2 || pts.empty()) { if (button("Run full-load sweep", {-1, 30}, pts.empty())) { h.load = 2; h.wantSweep = true; } }
     note("Torque at the flywheel with the engine's own acceleration taken out and the metal at its steady temperature for each speed.");
-    std::vector<ImVec2> T, P; double tm = 500, pm = 420;
+    const bool honda = civic(s.spec);
+    const double share = v10::CivicData::wheelShare, top = s.spec.fuelCut;
+    std::vector<ImVec2> T, P, Wh; double tm = honda ? 260 : 500, pm = honda ? 205 : 420;
     const v10::DynoPoint *bt = nullptr, *bp = nullptr;
     std::vector<std::array<double, 3>> bin(260, {0, 0, 0});
     for (const auto& q : pts) { auto& z = bin[size_t(clampv(int(q.rpm / 40), 0, 259))]; z[0] += 1; z[1] += q.torque; z[2] += q.power; }
-    for (size_t k = 0; k < bin.size(); ++k) if (bin[k][0] > 0) { const float r = (float(k) + 0.5f) * 40; T.push_back({r, float(bin[k][1] / bin[k][0])}); P.push_back({r, float(bin[k][2] / bin[k][0])}); }
+    for (size_t k = 0; k < bin.size(); ++k) if (bin[k][0] > 0) { const float r = (float(k) + 0.5f) * 40; T.push_back({r, float(bin[k][1] / bin[k][0])}); P.push_back({r, float(bin[k][2] / bin[k][0])}); Wh.push_back({r, float(share * bin[k][2] / bin[k][0])}); }
     for (const auto& q : pts) { if (!bt || q.torque > bt->torque) bt = &q; if (!bp || q.power > bp->power) bp = &q; tm = std::max(tm, double(q.torque)); pm = std::max(pm, double(q.power)); }
     auto near = [&](double x) { const v10::DynoPoint* b = nullptr; for (const auto& q : pts) if (!b || std::fabs(q.rpm - x) < std::fabs(b->rpm - x)) b = &q; return b; };
-    const v10::EngineSpec def; const bool stock = std::fabs(s.spec.displacement() - def.displacement()) < 1e-6 && std::fabs(s.spec.compression - def.compression) < 1e-6;
+    const v10::EngineSpec def = v10::specOf(s.spec.machine); const bool stock = std::fabs(s.spec.displacement() - def.displacement()) < 1e-6 && std::fabs(s.spec.compression - def.compression) < 1e-6;
     {
-        Plot p("tq", "Torque", "N m", 200, 1000, 9500, 0, std::ceil(tm * 1.12 / 100) * 100, "rpm");
+        Plot p("tq", "Torque", "N m", 200, 1000, top, 0, std::ceil(tm * 1.12 / 100) * 100, "rpm");
         p.line(T, kBlue, 2, true);
-        if (stock) p.mark(v10::PublishedData::torqueRpm, v10::PublishedData::torqueNm, "published 480", 1);
+        if (stock && !honda) p.mark(v10::PublishedData::torqueRpm, v10::PublishedData::torqueNm, "published 480", 1);
         if (p.hovered()) if (auto* q = near(p.hoverX())) p.readout({{kBlue, strf("%.0f N m", q->torque)}}, strf("%.0f rpm", q->rpm).c_str());
     }
     ImGui::Dummy({0, 4});
     {
-        Plot p("pw", "Power", "kW", 200, 1000, 9500, 0, std::ceil(pm * 1.12 / 100) * 100, "rpm");
+        Plot p("pw", "Power", "kW", 200, 1000, top, 0, honda ? std::ceil(pm * 1.10 / 20) * 20 : std::ceil(pm * 1.12 / 100) * 100, "rpm");
         p.line(P, kAqua, 2, true);
-        if (stock) p.mark(v10::PublishedData::powerRpm, v10::PublishedData::powerKW, "published 412", 1);
+        if (honda) { p.line(Wh, kYellow, 1.6f); if (stock) p.hline(v10::CivicData::wheelHp * v10::CivicData::hp * 1e-3, nullptr); p.legend({{"crank", kAqua}, {"wheels", kYellow}, {"wheels of the real car", kInk2}}); }
+        else if (stock) p.mark(v10::PublishedData::powerRpm, v10::PublishedData::powerKW, "published 412", 1);
         if (p.hovered()) if (auto* q = near(p.hoverX())) p.readout({{kAqua, strf("%.0f kW", q->power)}}, strf("%.0f rpm", q->rpm).c_str());
     }
-    if (bt && bp) { row("Peak torque", "%.0f N m at %.0f rpm", bt->torque, bt->rpm); row("Peak power", "%.0f kW (%.0f PS) at %.0f rpm", bp->power, bp->power * 1.35962, bp->rpm); row("Best fuel use", "%.0f g/kWh", bestFuel(pts)); }
+    if (bt && bp) {
+        row("Peak torque", "%.0f N m at %.0f rpm", bt->torque, bt->rpm); row("Peak power", "%.0f kW (%.0f PS) at %.0f rpm", bp->power, bp->power * 1.35962, bp->rpm);
+        if (honda) row("On a chassis dyno", "%.0f hp (real car: %.0f)", share * bp->power * 1e3 / v10::CivicData::hp, v10::CivicData::wheelHp);
+        row("Best fuel use", "%.0f g/kWh", bestFuel(pts));
+    }
     if (!pts.empty()) {
         toggle("Show as a table", &h.table);
         if (h.table && ImGui::BeginTable("dt", 5, ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_SizingStretchSame)) {
             for (const char* c : {"rpm", "N m", "kW", "Filling", "g/kWh"}) ImGui::TableSetupColumn(c);
             ImGui::TableHeadersRow();
-            for (double r = 2000; r <= 9000; r += 500) if (auto* q = near(r)) if (std::fabs(q->rpm - r) < 120) { ImGui::TableNextRow(); for (const std::string& t : {strf("%.0f", r), strf("%.0f", q->torque), strf("%.0f", q->power), strf("%.0f %%", 100 * q->ve), strf("%.0f", q->bsfc)}) { ImGui::TableNextColumn(); ImGui::TextUnformatted(t.c_str()); } }
+            for (double r = 2000; r <= top - 400; r += 500) if (auto* q = near(r)) if (std::fabs(q->rpm - r) < 120) { ImGui::TableNextRow(); for (const std::string& t : {strf("%.0f", r), strf("%.0f", q->torque), strf("%.0f", q->power), strf("%.0f %%", 100 * q->ve), strf("%.0f", q->bsfc)}) { ImGui::TableNextColumn(); ImGui::TextUnformatted(t.c_str()); } }
             ImGui::EndTable();
         }
         if (button("Save as CSV", {-1, 26})) h.wantCsv = true;
@@ -344,23 +367,26 @@ static void tabHeat(HudState& h, const Snapshot& s) {
     heading("Cooling circuit");
     const auto& t = s.thermal;
     meterRow("Leaving the engine", t.mixT - 273.15, 20, 130, 108, 118, "%.0f \xC2\xB0""C");
-    row("Back from the radiators", "%.0f \xC2\xB0""C", t.coldLine[0] - 273.15);
-    row("Pump flow", "%.1f L/s, %.0f %% to the radiators", t.flow * 1e3, 100 * t.radFlow / std::max(1e-9, t.flow));
+    const int cores = s.spec.radiators;
+    row(cores > 1 ? "Back from the radiators" : "Back from the radiator", "%.0f \xC2\xB0""C", t.coldLine[0] - 273.15);
+    row("Pump flow", cores > 1 ? "%.1f L/s, %.0f %% to the radiators" : "%.1f L/s, %.0f %% to the radiator", t.flow * 1e3, 100 * t.radFlow / std::max(1e-9, t.flow));
     row("Thermostat", "%.0f %% open", 100 * t.thermostat);
-    row("Radiators give off", "%.0f kW", std::max(0.0, t.qRad * 1e-3));
-    row("Air through the cores", "%.1f m/s", 0.5 * (t.rad[0].faceVel + t.rad[1].faceVel));
-    row("Fans", "%.0f %%", 50 * (t.rad[0].fan + t.rad[1].fan));
+    double air = 0, fan = 0; for (int k = 0; k < cores; ++k) { air += t.rad[k].faceVel / cores; fan += t.rad[k].fan / cores; }
+    row(cores > 1 ? "Radiators give off" : "Radiator gives off", "%.0f kW", std::max(0.0, t.qRad * 1e-3));
+    row(cores > 1 ? "Air through the cores" : "Air through the core", "%.1f m/s", air);
+    row(cores > 1 ? "Fans" : "Fan", "%.0f %%", 100 * fan);
     row("System pressure", "%.2f bar, boils at %.0f \xC2\xB0""C", t.pressure * 1e-5, t.tsat - 273.15);
     heading("Oil circuit");
     meterRow("Gallery", t.oilGallery - 273.15, 20, 165, 138, 150, "%.0f \xC2\xB0""C");
-    row("Returning to the tank", "%.0f \xC2\xB0""C", t.oilReturn - 273.15);
+    row(civic(s.spec) ? "In the sump" : "Returning to the tank", "%.0f \xC2\xB0""C", t.oilReturn - 273.15);
     row("Flow", "%.0f L/min at %.1f bar", s.oilFlow * 6e4, s.oilPressure * 1e-5);
-    row("Viscosity", "%.1f mPa s", 1e3 * v10::ThermalSystem::oilViscosity(t.oilGallery));
+    row("Viscosity", "%.1f mPa s", 1e3 * t.viscosity(t.oilGallery));
     heading("Metal, hottest cylinder");
-    auto mx = [](const double* a) { return *std::max_element(a, a + kCyl) - 273.15; };
+    auto mx = [&](const double* a) { return *std::max_element(a, a + s.spec.cylinders) - 273.15; };
     row("Piston crown", "%.0f \xC2\xB0""C", mx(t.piston)); row("Cylinder head", "%.0f \xC2\xB0""C", mx(t.head)); row("Cylinder liner", "%.0f \xC2\xB0""C", mx(t.liner)); row("Exhaust valve", "%.0f \xC2\xB0""C", mx(t.exValve));
-    if (!h.pipes.empty()) { double a = 0; for (int i = 0; i < kCyl; ++i) { const auto& q = h.pipes[size_t(h.iPrimary[i])]; for (int k = 0; k < q.n; ++k) a = std::max(a, double(s.gas[q.o + k][3])); } row("Exhaust manifold", "%.0f \xC2\xB0""C", a - 273.15); }
-    if (s.spec.straightPipe) row("Catalysts", "%s", "removed");
+    if (!h.pipes.empty()) { double a = 0; for (int i = 0; i < s.spec.cylinders; ++i) { const auto& q = h.pipes[size_t(h.exhaust[i][0])]; for (int k = 0; k < q.n; ++k) a = std::max(a, double(s.gas[q.o + k][3])); } row("Exhaust manifold", "%.0f \xC2\xB0""C", a - 273.15); }
+    if (civic(s.spec)) row("Catalyst", "%s", "none, a race car");
+    else if (s.spec.straightPipe) row("Catalysts", "%s", "removed");
     else row("Catalysts", "%.0f / %.0f \xC2\xB0""C", s.catT[0] - 273.15, s.catT[1] - 273.15);
 }
 
@@ -385,39 +411,49 @@ static void tabSound(HudState& h, SimThread& sim, const Snapshot& s) {
     {
         Plot p("spec", "What you hear", "dB at the camera", 230, 0, 5000, 20, 120, "Hz");
         p.line(v, kBlue, 1.6f, true);
-        if (s.rpm > 300 && 5 * f1 > 60) { p.vline(5 * f1, "firing"); p.vline(10 * f1, "2\xC3\x97"); if (s.rpm > 3000) p.vline(15 * f1, "3\xC3\x97"); }
+        const double fire = 0.5 * s.spec.cylinders * f1;           // one bang per cylinder every other turn
+        if (s.rpm > 300 && fire > 60) { p.vline(fire, "firing"); p.vline(2 * fire, fire > 400 ? "2\xC3\x97" : nullptr); if (fire > 250) p.vline(3 * fire, "3\xC3\x97"); }
         if (p.hovered()) { const size_t k = size_t(p.hoverX() / df); if (k < avg.size()) p.readout({{kBlue, strf("%.0f dB", avg[k])}}, strf("%.0f Hz", p.hoverX()).c_str()); }
     }
     if (h.slow < 0.9) note("Time is slowed, so the sound drops in pitch by the same factor.");
     row("Level at the camera", "%.0f dB", s.spl);
-    row("Firing frequency", "%.0f Hz", 5 * s.rpm / 60);
+    row("Firing frequency", "%.0f Hz", 0.5 * s.spec.cylinders * s.rpm / 60);
     heading("Loudest sources, one metre away");
     static double lv[4]; const float src[4] = {std::max({std::fabs(s.solo[0]), std::fabs(s.solo[1]), std::fabs(s.solo[2])}), std::max({std::fabs(s.solo[3]), std::fabs(s.solo[4]), std::fabs(s.solo[5])}), std::fabs(s.solo[6]), std::max(std::fabs(s.solo[7]), std::fabs(s.solo[8]))};
-    static const char* nm[4] = {"Tailpipes", "Intake and surge tank", "Block and valve gear", "Radiator fans"};
+    const bool honda = civic(s.spec);
+    const char* nm[4] = {honda ? "Tailpipe" : "Tailpipes", honda ? "Intake" : "Intake and surge tank", "Block and valve gear", honda ? "Radiator fan" : "Radiator fans"};
     for (int k = 0; k < 4; ++k) { lv[k] = std::max(double(src[k]), lv[k] * 0.97); const double db = 20 * std::log10(lv[k] / 1.414 / 20e-6 + 1e-6); meterRow(nm[k], std::max(db, 0.0), 40, 130, 1e9, 1e10, db < 25 ? "silent" : "%.0f dB"); }
     if (!sim.hasAudio()) note("No audio output is available, so the engine runs silently.");
 }
 
 static void tabBuild(HudState& h, const Snapshot& s) {
-    v10::EngineSpec& e = h.edit; const v10::EngineSpec d;
+    v10::EngineSpec& e = h.edit; const v10::EngineSpec d = v10::specOf(e.machine);
+    const bool honda = civic(e);
     note("Change the dimensions, then generate. Castings, crank, cams, manifolds and the gas network are all rebuilt from these numbers.");
     auto mm = [](const char* l, double& v, double lo, double hi, double def, const char* f) { double x = v * 1e3; if (slider(l, &x, lo, hi, f, def * 1e3)) v = x * 1e-3; };
     heading("Bottom end");
-    mm("Bore", e.bore, 78, 94, d.bore, "%.1f mm"); mm("Stroke", e.stroke, 60, 92, d.stroke, "%.1f mm");
-    slider("Bank angle", &e.bankAngle, 60, 90, "%.0f\xC2\xB0", d.bankAngle); slider("Compression ratio", &e.compression, 8, 15, "%.1f", d.compression);
+    mm("Bore", e.bore, honda ? 84 : 78, honda ? 90 : 94, d.bore, "%.1f mm"); mm("Stroke", e.stroke, honda ? 80 : 60, honda ? 106 : 92, d.stroke, "%.1f mm");
+    if (!honda) slider("Bank angle", &e.bankAngle, 60, 90, "%.0f\xC2\xB0", d.bankAngle);
+    slider("Compression ratio", &e.compression, 8, 15, "%.1f", d.compression);
     double fw = e.inertiaFly; if (slider("Flywheel inertia", &fw, 0.03, 0.4, "%.3f kg m\xC2\xB2", d.inertiaFly)) e.inertiaFly = fw;
     heading("Breathing");
-    mm("Intake trumpet length", e.trumpetLen, 90, 260, d.trumpetLen, "%.0f mm"); mm("Manifold tube length", e.primaryLen, 560, 800, d.primaryLen, "%.0f mm"); mm("Manifold tube bore", e.primaryDia, 36, 50, d.primaryDia, "%.1f mm");
-    slider("Intake cam duration", &e.intake.duration, 230, 320, "%.0f\xC2\xB0", d.intake.duration); slider("Exhaust cam duration", &e.exhaust.duration, 230, 310, "%.0f\xC2\xB0", d.exhaust.duration); mm("Intake valve lift", e.intake.lift, 7, 13, d.intake.lift, "%.1f mm");
-    e.borePitch = e.bore + 0.009;
+    if (honda) {
+        mm("Intake runner length", e.trumpetLen, 200, 330, d.trumpetLen, "%.0f mm");
+        double l = e.plenumVol * 1e3; if (slider("Plenum", &l, 1.6, 5.0, "%.1f L", d.plenumVol * 1e3)) e.plenumVol = l * 1e-3;
+        mm("Header primaries", e.primaryLen, 420, 520, d.primaryLen, "%.0f mm"); mm("Header secondaries", e.secondaryLen, 345, 480, d.secondaryLen, "%.0f mm");
+        slider("VTEC comes in at", &e.vtecRpm, 4000, 7500, "%.0f rpm", d.vtecRpm);
+    } else { mm("Intake trumpet length", e.trumpetLen, 90, 260, d.trumpetLen, "%.0f mm"); mm("Manifold tube length", e.primaryLen, 560, 800, d.primaryLen, "%.0f mm"); mm("Manifold tube bore", e.primaryDia, 36, 50, d.primaryDia, "%.1f mm"); }
+    slider("Intake cam duration", &e.intake.duration, honda ? 262 : 230, honda ? 350 : 320, "%.0f\xC2\xB0", d.intake.duration); slider("Exhaust cam duration", &e.exhaust.duration, honda ? 262 : 230, honda ? 355 : 310, "%.0f\xC2\xB0", d.exhaust.duration); mm("Intake valve lift", e.intake.lift, honda ? 10 : 7, honda ? 15 : 13, d.intake.lift, "%.1f mm");
+    e.borePitch = honda ? std::max(d.borePitch, e.bore + 0.005) : e.bore + 0.009;
     ImGui::Dummy({0, 3});
-    row("Displacement", "%.0f cm\xC2\xB3", e.displacement() * 1e6); row("Piston speed at 9,000 rpm", "%.1f m/s", 300 * e.stroke);
-    if (std::fabs(e.bankAngle - 72) > 0.5) note(strf("Away from 72\xC2\xB0 the engine fires unevenly: %.0f\xC2\xB0 and %.0f\xC2\xB0 apart.", e.bankAngle, 144 - e.bankAngle).c_str());
+    row("Displacement", "%.0f cm\xC2\xB3", e.displacement() * 1e6); row(honda ? "Piston speed at 7,800 rpm" : "Piston speed at 9,000 rpm", "%.1f m/s", e.redline / 30 * e.stroke);
+    if (!honda && std::fabs(e.bankAngle - 72) > 0.5) note(strf("Away from 72\xC2\xB0 the engine fires unevenly: %.0f\xC2\xB0 and %.0f\xC2\xB0 apart.", e.bankAngle, 144 - e.bankAngle).c_str());
     if (h.building >= 0) { row(h.buildStep, "%.0f %%", 100 * h.building); }
     else if (button("Generate engine", {-1, 32}, true)) h.wantRebuild = true;
     if (button("Back to the original dimensions", {-1, 26})) e = d;
     heading("Provenance");
-    note("Published: bore, stroke, 72\xC2\xB0 angle, 12.0:1, 9,000 / 9,500 rpm, titanium valves and rods, 3,000 rpm flaps, gear ratios. Everything else is an estimate, or was fitted so the full-load curve matches the published one.");
+    if (honda) note("Published: bore, stroke, rods, 10.5:1, valve sizes, the cams' lift and duration at 1 mm (seat to seat they are longer, as here), header tube sizes, gears, weight, tyres. The runners, plenum and header lengths were fitted to the car's 248 hp at the wheels. The rest is estimated. src/core/spec.h names the source of every figure.");
+    else note("Published: bore, stroke, 72\xC2\xB0 angle, 12.0:1, 9,000 / 9,500 rpm, titanium valves and rods, 3,000 rpm flaps, gear ratios. Everything else is an estimate, or was fitted so the full-load curve matches the published one.");
     (void)s;
 }
 
@@ -433,20 +469,20 @@ static void instruments(HudState& h, SimThread& sim, const Snapshot& s, ImVec2 s
 
 // ---- Top: views ------------------------------------------------------------------------------------------------
 static void viewBar(HudState& h, const Snapshot& s, ImVec2 scr) {
-    (void)s;
+    const std::vector<Preset>& views = presets(s.spec.machine);
     const float left = h.controls ? 300.0f : 14.0f, right = h.instruments ? 412.0f : 14.0f, avail = scr.x - left - right, W = std::min(avail, 760.0f);
-    std::vector<const char*> names; for (const auto& p : presets()) names.push_back(W < 680 ? p.brief : p.name);
+    std::vector<const char*> names; for (const auto& p : views) names.push_back(W < 680 ? p.brief : p.name);
     const bool extra = h.view.section || h.view.explode > 0.001f || h.view.mode > 0;
     beginPanel("views", {left + (avail - W) / 2, 14}, {W, extra ? 146.0f : 84.0f});
     int p = h.preset;
-    if (segmented("preset", names, &p) || p != h.preset) { h.preset = p; const int m = h.view.mode; h.view = presets()[size_t(p)].view; h.view.mode = m; h.cam = presets()[size_t(p)].cam; }
+    if (segmented("preset", names, &p) || p != h.preset) { h.preset = p; const int m = h.view.mode; h.view = views[size_t(p)].view; h.view.mode = m; h.cam = views[size_t(p)].cam; }
     ImGui::SetCursorPosY(ImGui::GetCursorPosY() - 2);
     segmented("mode", {"Real materials", "Metal temperature", "Pressure waves", "Gas temperature", "Gas speed"}, &h.view.mode);
     if (extra) {
         const float w = (W - 28 - 16) / 2;
         ImGui::BeginChild("l", {w, 56});
         if (h.view.section) {
-            double v = h.view.sectionPos; if (slider(h.view.sectionAxis == 0 ? "Cut position, front to rear" : "Cut position", &v, 0.02, 0.98, "%.2f", presets()[size_t(h.preset)].view.sectionPos)) h.view.sectionPos = float(v);
+            double v = h.view.sectionPos; if (slider(h.view.sectionAxis != 0 ? "Cut position" : civic(s.spec) ? "Cut position, chain to gearbox" : "Cut position, front to rear", &v, 0.02, 0.98, "%.2f", views[size_t(h.preset)].view.sectionPos)) h.view.sectionPos = float(v);
         } else { double v = h.view.explode; if (slider("Exploded", &v, 0, 1, "%.2f", 0)) h.view.explode = float(v); }
         ImGui::EndChild(); ImGui::SameLine(0, 16);
         ImGui::BeginChild("r", {w, 56});
@@ -491,12 +527,12 @@ void drawHud(HudState& h, SimThread& sim, const Snapshot& s, float dt) {
     text(d, fonts.text, 11, {scr.x / 2, scr.y - 12}, kInk3, strf("? for keys    %.0f fps    solver using %.0f %% of one core", h.fps, 100 * sim.load()).c_str(), 0.5f);
 }
 
-void drawLoading(float p, const char* step) {
+void drawLoading(const char* name, float p, const char* step) {
     const ImVec2 s = ImGui::GetIO().DisplaySize;
     ImDrawList* d = ImGui::GetForegroundDrawList();
     const float w = 340, x = (s.x - w) / 2, y = s.y * 0.52f;
     d->AddRectFilled({0, 0}, s, rgb(0x0f1114));
-    text(d, fonts.num, 30, {s.x / 2, y - 66}, kInk, "V10", 0.5f);
+    text(d, fonts.num, 30, {s.x / 2, y - 66}, kInk, name, 0.5f);
     text(d, fonts.text, 13.5f, {s.x / 2, y - 28}, kInk2, step, 0.5f);
     d->AddRectFilled({x, y}, {x + w, y + 3}, rgb(0xffffff, 30), 2);
     d->AddRectFilled({x, y}, {x + w * p, y + 3}, kAccent, 2);

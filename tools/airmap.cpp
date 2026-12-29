@@ -1,25 +1,47 @@
-// Measures trapped air against throttle opening and speed. The table it prints is the ECU's alpha-N map.
+// Measures trapped air by speed and load. The table it prints is the ECU's air map (EcuMap::air): against throttle opening
+// for an engine with a throttle at every port, against manifold pressure for one that has a plenum behind its throttle.
 #include <cstdio>
 #include "bench.h"
 using namespace bench;
 
-int main() {
-    const std::vector<double> rpm = {700, 1000, 1500, 2200, 3200, 4500, 6000, 7500, 9000}, thr = {0.0, 0.004, 0.010, 0.022, 0.045, 0.085, 0.15, 0.28, 0.55, 1.0};
-    std::vector<double> r(rpm.size() * thr.size());
-    parallel(r.size(), 4, [&](size_t k) {
-        auto e = std::make_unique<Engine>(EngineSpec{});
-        const double n = rpm[k / thr.size()], t = thr[k % thr.size()];
-        e->ctl.mode = LoadMode::DynoHold; e->ctl.dynoRpm = n; e->ctl.ignition = true; e->ctl.pedal = 1; e->ctl.throttleHold = t;
+int main(int argc, char** argv) {
+    EngineSpec spec;
+    int threads = 4;
+    for (int i = 1; i + 1 < argc; i += 2) if (!std::strcmp(argv[i], "-car")) spec = carNamed(argv[i + 1]); else if (!std::strcmp(argv[i], "-j")) threads = atoi(argv[i + 1]);
+    const EcuMap& map = *spec.map;
+    const size_t kR = std::size(map.airRpm), kO = std::size(map.airLoad);
+    std::vector<double> open(map.airLoad, map.airLoad + kO);
+    if (map.byPressure) open = {0.0, 0.02, 0.04, 0.065, 0.09, 0.12, 0.16, 0.22, 0.32, 0.50, 1.0};
+    struct Point { double air = 0, through = 0, pressure = 0; };
+    std::vector<Point> r(kR * open.size());
+    parallel(r.size(), threads, [&](size_t k) {
+        auto e = std::make_unique<Engine>(spec);
+        const double n = map.airRpm[k / open.size()], t = open[k % open.size()];
+        e->ctl.mode = LoadMode::DynoHold; e->ctl.dynoRpm = n; e->ctl.ignition = true; e->ctl.pedal = 1; e->ctl.throttleHold = t; e->ctl.limiter = 15000;
         for (int m = 0; m < Engine::kMass; ++m) e->om[m] = n * kRpm;
         e->ecu.throttle = t;
-        e->run(0.35 + 420.0 / n);
-        double a = 0;
-        for (const auto& c : e->cyl) a += c.last.air / kCyl;
-        r[k] = a / (e->ctl.pAmb / (kRAir * e->ctl.Tamb) * e->spec.sweptVol());
+        e->run(0.35 + 420.0 / n + (map.byPressure ? 600.0 / n : 0.0));      // the plenum has to empty first
+        // Few cylinders breathe unevenly from cycle to cycle, so it takes a few turns to tell the mean
+        Point& p = r[k];
+        for (int turn = 0; turn < 12; ++turn) { e->run(120.0 / n); p.pressure += e->ecu.manifold / 12; p.through += e->metrics.ve / 12; for (const auto& c : e->cylinders()) p.air += c.last.air / spec.cylinders / 12; }
+        p.air /= e->ctl.pAmb / (kRAir * e->ctl.Tamb) * e->spec.sweptVol();
+        // What a misfire leaves behind is in the cylinder again a turn later: only what came in through the valves is new
+        if (map.byPressure) p.air = std::min(p.air, p.through);
     });
-    for (size_t i = 0; i < rpm.size(); ++i) {
-        std::printf("        {");
-        for (size_t j = 0; j < thr.size(); ++j) std::printf("%.3f%s", r[i * thr.size() + j], j + 1 < thr.size() ? ", " : "},");
-        std::printf("   // %.0f rpm\n", rpm[i]);
+    for (size_t i = 0; i < kR; ++i) {
+        const Point* p = &r[i * open.size()];
+        std::printf("     {");
+        for (size_t j = 0; j < kO; ++j) {
+            double a = p[j].air;
+            if (map.byPressure) {        // read off between the two nearest pressures that came about; beyond them in proportion
+                size_t q = 0; while (q + 2 < open.size() && p[q + 1].pressure < map.airLoad[j]) ++q;
+                const double f = (map.airLoad[j] - p[q].pressure) / std::max(1e-6, p[q + 1].pressure - p[q].pressure);
+                a = f < 0 ? p[q].air * std::max(0.3, map.airLoad[j] / p[q].pressure) : f > 1 ? p[q + 1].air * map.airLoad[j] / p[q + 1].pressure : lerpv(p[q].air, p[q + 1].air, f);
+            }
+            std::printf("%.3f%s", a, j + 1 < kO ? ", " : "},");
+        }
+        std::printf("   // %.0f rpm", map.airRpm[i]);
+        if (map.byPressure) { std::printf(", pressure"); for (size_t j = 0; j < open.size(); ++j) std::printf(" %.2f", p[j].pressure); }
+        std::printf("\n");
     }
 }

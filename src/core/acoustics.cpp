@@ -17,9 +17,10 @@ void Acoustics::Biquad::highpass(double f, double q, double fs) {
     b0 = float((1 + c) / 2 / d); b1 = float(-(1 + c) / d); b2 = b0; a1 = float(-2 * c / d); a2 = float((1 - a) / d);
 }
 
-Acoustics::Acoustics(const EngineSpec& s, double rate) : rate_(rate), buf_(size_t(kCount) * kLen, 0.0f) {
+Acoustics::Acoustics(const EngineSpec& s, double rate) : rate_(rate), buf_(size_t(kCount) * kLen, 0.0f), tankVoice_(float(s.tankVoice)), blockVoice_(float(s.blockVoice)) {
     const Layout L(s);
-    for (int k = 0; k < kTips; ++k) pos_[kTip0 + k] = L.tip[k];
+    out_ = L.out;
+    for (int k = 0; k < kMaxTips; ++k) pos_[kTip0 + k] = L.tip[k];
     pos_[kSnorkR] = L.snorkel[0]; pos_[kSnorkL] = L.snorkel[1];
     pos_[kPlenum] = L.plenum; pos_[kBlock] = L.block;
     pos_[kFanR] = L.radiator[0]; pos_[kFanL] = L.radiator[1];
@@ -76,8 +77,8 @@ void Acoustics::updatePaths() {
                 if (!g) {      // head shadow: the far ear loses treble
                     const double side = (dx * cur_.right.x + dy * cur_.right.y + dz * cur_.right.z) / std::max(r, 1e-3) * (ear ? 1 : -1);
                     double fc = side > 0 ? 18000.0 : 18000.0 * std::pow(0.16, -side);
-                    if (s <= kTip2) {   // outlets beam high frequencies rearwards
-                        const double back = -(e.x - pos_[s].x) / std::max(r, 1e-3);
+                    if (s <= kTip2) {   // outlets beam high frequencies the way they point
+                        const double back = ((e.x - pos_[s].x) * out_.x + (e.y - pos_[s].y) * out_.y + (e.z - pos_[s].z) * out_.z) / std::max(r, 1e-3);
                         fc = std::min(fc, 2600.0 + 13000.0 * smooth01(0.5 + 0.5 * back));
                     }
                     lpCoef_[s][ear] = float(1.0 - std::exp(-2 * kPi * fc / rate_));
@@ -90,7 +91,7 @@ void Acoustics::process(const SourceFrame& f, const Engine& e, float& left, floa
     if ((tick_++ & 63) == 0) updatePaths();
     float x[kCount]{};
     const float k = float(kRho0 / (4 * kPi) * rate_);
-    for (int i = 0; i < kTips; ++i) {
+    for (int i = 0; i < kMaxTips; ++i) {
         const float d = f.tipQ[i] - qPrev_[i];
         qPrev_[i] = f.tipQ[i];
         const float U = std::fabs(f.tipU[i]) * (1.0f / 150.0f);
@@ -104,7 +105,7 @@ void Acoustics::process(const SourceFrame& f, const Engine& e, float& left, floa
     // Induction hiss: the power of a jet's noise goes with its cross-section, so the thin fast jets past nearly closed
     // plates stay well below the roar of open ones.
     const float ut = f.throttleU * (1.0f / 150.0f), jets = float(std::sqrt(Ecu::plateArea(e.ecu.throttle) / Ecu::plateArea(1.0)));
-    x[kPlenum] = 0.0025f * (0.9f * panel_[0](f.plenumP) + panel_[1](f.plenumP) + 0.9f * panel_[2](f.plenumP)) + 0.25f * jets * hiss_(rng_.bi()) * std::min(2.0f, ut * ut);
+    x[kPlenum] = 0.0025f * tankVoice_ * (0.9f * panel_[0](f.plenumP) + panel_[1](f.plenumP) + 0.9f * panel_[2](f.plenumP)) + 0.25f * jets * hiss_(rng_.bi()) * std::min(2.0f, ut * ut);
 
     // Structure-borne noise: cylinder pressure rise and valve impacts exciting block, head and cover modes.
     const float cp = f.combustion * 0.18e-9f;     // block noise as it is heard through the insulation around a road car's engine
@@ -116,7 +117,7 @@ void Acoustics::process(const SourceFrame& f, const Engine& e, float& left, floa
     const float n9 = float(e.omega / (9000 * kRpm));
     b += 0.035f * n9 * float(std::sin(chain_));
     if (e.starterTorque > 0) b += 0.22f * float(std::sin(chain_ * 5.0) + 0.5 * std::sin(chain_ * 10.0)) + 0.05f * rng_.bi();
-    x[kBlock] = b;
+    x[kBlock] = b * blockVoice_;
     for (int i = 0; i < 2; ++i) {
         const float fan = float(e.thermal.rad[i].fan);
         fanPh_[i] += 2 * kPi * 2600.0 / 60.0 * 9 * fan / rate_ * (i ? 1.013 : 1.0);

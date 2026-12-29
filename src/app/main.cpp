@@ -15,6 +15,11 @@ using namespace app;
 
 namespace {
 
+// This file becomes one program for each car; CMakeLists.txt says which
+constexpr v10::Machine kCar = v10::Machine::SIM_CAR;
+constexpr bool kCivic = kCar == v10::Machine::Civic;
+const char* const kEngine = kCivic ? "K24" : "V10";
+
 // Generates the 3D machine in the background while the window stays responsive.
 struct Builder {
     std::thread th;
@@ -36,8 +41,14 @@ struct Builder {
 
 void adoptLayout(HudState& h, const v10::Engine& e) {
     h.pipes = e.net.pipes;
-    for (int i = 0; i < kCyl; ++i) { h.iPrimary[i] = e.iPrimary[i]; h.iTrumpet[i] = e.iTrumpet[i]; h.iPort[i] = e.iPort[i]; }
-    h.iExh[0] = e.iExh[0]; h.iExh[1] = e.iExh[1]; h.iTip = e.iTip[0];
+    for (int i = 0; i < e.spec.cylinders; ++i) { h.exhaust[i] = e.exhaustPath(i); h.iTrumpet[i] = e.iTrumpet[i]; h.iPort[i] = e.iPort[i]; }
+}
+
+// Goes to one of the eight views, keeping the colours that are chosen
+void show(HudState& h, int preset) {
+    const Preset& p = presets(kCar)[size_t(preset)];
+    const int mode = h.view.mode;
+    h.preset = preset; h.cam = p.cam; h.view = p.view; h.view.mode = mode;
 }
 
 void saveCsv(HudState& h, const std::vector<v10::DynoPoint>& d) {
@@ -61,6 +72,8 @@ int main(int argc, char** argv) {
     int W = 1440, H = 900, capLoad = 0;
     HudState h;
     h.preset = 1;
+    h.edit = v10::specOf(kCar);
+    h.sim.octane = h.edit.fuelRON; h.sim.ctl.sweepTo = h.edit.sweepTop();
     for (int i = 1; i < argc; ++i) {
         auto is = [&](const char* k) { return !std::strcmp(argv[i], k); };
         auto num = [&] { return i + 1 < argc ? atof(argv[++i]) : 0.0; };
@@ -83,11 +96,11 @@ int main(int argc, char** argv) {
         else if (is("--mode")) h.view.mode = int(num());
         else if (is("--tab")) h.tab = int(num());
         else if (is("--cyl")) h.cylinder = int(num()) - 1;
-        else { std::printf("Usage: v10sim [--no-audio] [--size W H]\n"); return is("--help") ? 0 : 1; }
+        else { std::printf("Usage: %s [--no-audio] [--size W H]\n", kCivic ? "k24sim" : "v10sim"); return is("--help") ? 0 : 1; }
     }
     if (!SDL_Init(SDL_INIT_VIDEO)) { std::fprintf(stderr, "SDL could not start: %s\n", SDL_GetError()); return 1; }
     SDL_GLContext ctx = nullptr;
-    SDL_Window* win = openWindow("V10 Engine Simulator", W, H, capture, ctx, err);
+    SDL_Window* win = openWindow(kCivic ? "K24 Engine Simulator" : "V10 Engine Simulator", W, H, capture, ctx, err);
     if (!win) { std::fprintf(stderr, "No OpenGL 4.1 window: %s\n", err.c_str()); return 1; }
     SDL_SetWindowMinimumSize(win, 1180, 720);
     SDL_GL_SetSwapInterval(capture ? 0 : 1);
@@ -101,7 +114,7 @@ int main(int argc, char** argv) {
     gfx::Renderer ren;
     if (!ren.init(err)) { std::fprintf(stderr, "Shader error:\n%s\n", err.c_str()); return 1; }
 
-    { const int m = h.view.mode; h.cam = presets()[size_t(h.preset)].cam; h.view = presets()[size_t(h.preset)].view; h.view.mode = m; }
+    show(h, h.preset);
     Builder build;
     build.begin(h.edit);
     SimThread sim(h.edit);
@@ -165,7 +178,7 @@ int main(int argc, char** argv) {
                     if (k == SDLK_Z) sim.shift(snap->car.gear - 1);
                     if (k == SDLK_ESCAPE) { if (h.help) h.help = false; else h.visible = true; }
                     if (k == SDLK_F) SDL_SetWindowFullscreen(win, !(SDL_GetWindowFlags(win) & SDL_WINDOW_FULLSCREEN));
-                    if (k >= SDLK_1 && k <= SDLK_8) { h.preset = int(k - SDLK_1); const int m = h.view.mode; h.view = presets()[size_t(h.preset)].view; h.view.mode = m; h.cam = presets()[size_t(h.preset)].cam; }
+                    if (k >= SDLK_1 && k <= SDLK_8) show(h, int(k - SDLK_1));
                 }
             }
         }
@@ -201,7 +214,7 @@ int main(int argc, char** argv) {
         }
         sim.set(h.sim);
         if (h.wantSweep) { h.wantSweep = false; h.load = 2; h.sim.ctl.mode = v10::LoadMode::DynoSweep; sim.set(h.sim); sim.startSweep(); if (!sim.ignition() || snap->rpm < 400) sim.crank(); }
-        if (rebuildAt > 0 && sinceStart > rebuildAt) { rebuildAt = 0; h.edit.bankAngle = 90; h.edit.bore = 0.092; h.edit.stroke = 0.0752; h.edit.borePitch = 0.101; h.edit.primaryLen = 0.66; h.wantRebuild = true; }
+        if (rebuildAt > 0 && sinceStart > rebuildAt) { rebuildAt = 0; if (kCivic) { h.edit.stroke = 0.0860; h.edit.primaryLen = 0.52; h.edit.trumpetLen = 0.20; } else { h.edit.bankAngle = 90; h.edit.bore = 0.092; h.edit.stroke = 0.0752; h.edit.borePitch = 0.101; h.edit.primaryLen = 0.66; } h.wantRebuild = true; }
         if (h.wantRebuild) { h.wantRebuild = false; build.begin(h.edit); }
         if (h.wantCsv) { h.wantCsv = false; saveCsv(h, sim.dyno()); }
         sim.latest(snap);
@@ -217,7 +230,7 @@ int main(int argc, char** argv) {
         ImGui_ImplSDL3_NewFrame();
         if (capture) { io.DisplaySize = {float(W), float(H)}; io.DisplayFramebufferScale = {2, 2}; }
         ImGui::NewFrame();
-        if (!started) drawLoading(build.progress, build.step);
+        if (!started) drawLoading(kEngine, build.progress, build.step);
         else drawHud(h, sim, *snap, dt);
         ImGui::Render();
 

@@ -118,7 +118,8 @@ void SimThread::block() {
     ac_->setListener(s.ear);
     ac_->room = s.room;
     ride_.level = s.leveler;
-    ride_.loudest = e.spec.straightPipe ? 118 : 97;
+    const bool race = e.spec.machine == Machine::Civic;      // hardly silenced as it is
+    ride_.loudest = e.spec.straightPipe ? (race ? 122 : 118) : race ? 112 : 97;
 
     float pcm[kBlock * 2], mono[kBlock];
     const double ts = s.timeScale, adv = ts * e.rate / 48000.0;       // solver steps per output sample

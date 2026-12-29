@@ -28,7 +28,7 @@ static Mesh blockMesh(const Datums& d) {
         const float uc = 0.5f * (0.052f + d.deck), uh = 0.5f * (d.deck - 0.052f);
         f.box(Sdf::Add, up * translate(0, uc, 0), {H, uh, rb + 0.0165f}, 0.007f, 0.030f);
         // Head-bolt columns between the bores stand proud of the wall
-        for (int j = 0; j <= kThrows; ++j)
+        for (int j = 0; j <= d.throws; ++j)
             for (int q = -1; q < 2; q += 2) {
                 const float x = clampf(d.cylX(b) + d.pitch * 0.5f - float(j) * d.pitch, -H + 0.010f, H - 0.010f);
                 f.capsule(Sdf::Add, k.point({x, 0.085f, float(q) * (rb + 0.0115f)}), k.point({x, d.deck, float(q) * (rb + 0.0115f)}), 0.0095f, 0.0105f, 0.007f);
@@ -36,10 +36,10 @@ static Mesh blockMesh(const Datums& d) {
         // Longitudinal rib and core plugs on the outer wall
         f.capsule(Sdf::Add, k.point({x0 + 0.01f, 0.098f, rb + 0.017f}), k.point({x1 - 0.01f, 0.098f, rb + 0.017f}), 0.0045f, 0.0045f, 0.006f);
         f.capsule(Sdf::Add, k.point({x0 + 0.01f, d.deck - 0.010f, rb + 0.0165f}), k.point({x1 - 0.01f, d.deck - 0.010f, rb + 0.0165f}), 0.006f, 0.006f, 0.005f);
-        for (int t = 0; t < kThrows; ++t) f.cyl(Sdf::Add, k.point({d.cylX(2 * t + b), 0.150f, rb + 0.008f}), k.point({d.cylX(2 * t + b), 0.150f, rb + 0.0215f}), 0.0205f, 0.0015f, 0.004f);
+        for (int t = 0; t < d.throws; ++t) f.cyl(Sdf::Add, k.point({d.cylX(2 * t + b), 0.150f, rb + 0.008f}), k.point({d.cylX(2 * t + b), 0.150f, rb + 0.0215f}), 0.0205f, 0.0015f, 0.004f);
     }
     // Main bulkhead ribs on the outside of the skirt, pan rail, engine mounts, bell-housing flange
-    for (int j = 0; j <= kThrows; ++j) {
+    for (int j = 0; j <= d.throws; ++j) {
         const float x = clampf((2.5f - float(j)) * d.pitch, -H + 0.006f, H - 0.006f);
         f.begin().torus(Sdf::Add, alignY({x, 0, 0}, {1, 0, 0}), 0.100f, 0.0055f).half(Sdf::And, {0, 1, 0}, 0.075f).end(Sdf::Add, 0.006f);
     }
@@ -62,28 +62,28 @@ static Mesh blockMesh(const Datums& d) {
     f.half(Sdf::And, {0, -1, 0}, 0.004f);                                         // pan rail joint at y = -0.004
     for (int b = 0; b < 2; ++b) { const Xform k = d.bankMirror(b); f.half(Sdf::And, k.Y, d.deck); }
     f.half(Sdf::And, {1, 0, 0}, H).half(Sdf::And, {-1, 0, 0}, H + 0.012f);
-    for (int t = 0; t < kThrows; ++t) {                                             // crank bays between the main bulkheads
+    for (int t = 0; t < d.throws; ++t) {                                             // crank bays between the main bulkheads
         const float x = float(2 - t) * d.pitch;
         f.cyl(Sdf::Sub, {x - 0.5f * d.pitch + 0.0105f, 0, 0}, {x + 0.5f * d.pitch - 0.0105f, 0, 0}, 0.0865f, 0.004f).finish(kCastAlu);
     }
     f.cyl(Sdf::Sub, {-H - 0.03f, 0, 0}, {H + 0.02f, 0, 0}, 0.0315f);                // main bearing line bore
     f.cyl(Sdf::Sub, {-H - 0.03f, 0.112f, 0}, {H + 0.02f, 0.112f, 0}, 0.0065f);
-    for (int i = 0; i < kCyl; ++i) {
+    for (int i = 0; i < d.cylinders; ++i) {
         const Xform k = d.cyl(i);
         f.cyl(Sdf::Sub, k.point({0, 0.020f, 0}), k.point({0, d.deck + 0.02f, 0}), rb + 0.0025f);       // liner bore
     }
     for (int b = 0; b < 2; ++b) {                                                    // water jackets around siamesed bores
         const Xform k = d.bankMirror(b);
         f.begin();
-        for (int t = 0; t < kThrows; ++t) f.cyl(Sdf::Add, k.point({d.cylX(2 * t + b), 0.100f, 0}), k.point({d.cylX(2 * t + b), d.deck - 0.009f, 0}), rb + 0.0118f, 0.003f, 0.002f).finish(kCastAlu);
-        for (int t = 0; t < kThrows; ++t) f.cyl(Sdf::Sub, k.point({d.cylX(2 * t + b), 0.05f, 0}), k.point({d.cylX(2 * t + b), d.deck + 0.02f, 0}), rb + 0.0062f).finish(kCastAlu);
+        for (int t = 0; t < d.throws; ++t) f.cyl(Sdf::Add, k.point({d.cylX(2 * t + b), 0.100f, 0}), k.point({d.cylX(2 * t + b), d.deck - 0.009f, 0}), rb + 0.0118f, 0.003f, 0.002f).finish(kCastAlu);
+        for (int t = 0; t < d.throws; ++t) f.cyl(Sdf::Sub, k.point({d.cylX(2 * t + b), 0.05f, 0}), k.point({d.cylX(2 * t + b), d.deck + 0.02f, 0}), rb + 0.0062f).finish(kCastAlu);
         f.end(Sdf::Sub).finish(kCastAlu);
-        for (int j = 0; j <= kThrows; ++j)
+        for (int j = 0; j <= d.throws; ++j)
             for (int q = -1; q < 2; q += 2) {
                 const float x = clampf(d.cylX(b) + d.pitch * 0.5f - float(j) * d.pitch, -H + 0.010f, H - 0.010f);
                 f.cyl(Sdf::Sub, k.point({x, d.deck - 0.055f, float(q) * (rb + 0.0115f)}), k.point({x, d.deck + 0.01f, float(q) * (rb + 0.0115f)}), 0.0052f);
             }
-        for (int t = 0; t < kThrows; ++t) f.cyl(Sdf::Sub, k.point({d.cylX(2 * t + b), 0.150f, rb + 0.0185f}), k.point({d.cylX(2 * t + b), 0.150f, rb + 0.03f}), 0.0165f, 0.001f).finish(kMachined);
+        for (int t = 0; t < d.throws; ++t) f.cyl(Sdf::Sub, k.point({d.cylX(2 * t + b), 0.150f, rb + 0.0185f}), k.point({d.cylX(2 * t + b), 0.150f, rb + 0.03f}), 0.0165f, 0.001f).finish(kMachined);
     }
     return meshSdf(f, {0.0026f, 0.00020f, 28, 0.0007f});
 }
@@ -94,7 +94,7 @@ static Mesh crankcaseMesh(const Datums& d) {   // structural lower crankcase wit
     f.cyl(Sdf::Add, {-H, 0, 0}, {H, 0, 0}, 0.099f, 0.004f);
     f.box(Sdf::Add, translate(0, -0.012f, 0), {H, 0.010f, 0.121f}, 0.002f, 0.010f);
     f.box(Sdf::Add, translate(0, -0.078f, 0), {H - 0.004f, 0.030f, 0.066f}, 0.010f, 0.022f);
-    for (int j = 0; j <= kThrows; ++j) {
+    for (int j = 0; j <= d.throws; ++j) {
         const float x = clampf((2.5f - float(j)) * d.pitch, -H + 0.006f, H - 0.006f);
         f.begin().torus(Sdf::Add, alignY({x, 0, 0}, {1, 0, 0}), 0.101f, 0.006f).half(Sdf::And, {0, 1, 0}, -0.012f).end(Sdf::Add, 0.006f);
     }
@@ -108,7 +108,7 @@ static Mesh crankcaseMesh(const Datums& d) {   // structural lower crankcase wit
     f.end(Sdf::Add, 0.010f);
     f.half(Sdf::And, {0, 1, 0}, -0.0045f).half(Sdf::And, {0, -1, 0}, 0.1195f);
     f.half(Sdf::And, {1, 0, 0}, H).half(Sdf::And, {-1, 0, 0}, H + 0.012f);
-    for (int t = 0; t < kThrows; ++t) {
+    for (int t = 0; t < d.throws; ++t) {
         const float x = float(2 - t) * d.pitch;
         f.cyl(Sdf::Sub, {x - 0.5f * d.pitch + 0.0125f, 0, 0}, {x + 0.5f * d.pitch - 0.0125f, 0, 0}, 0.0868f, 0.004f).finish(kCastAlu);
     }
@@ -127,7 +127,7 @@ static Mesh headMesh(const Datums& d) {   // right-hand head in bank coordinates
     f.box(Sdf::Add, translate(0, D + 0.040f, 0.5f * (wi + we)), {H, 0.040f, 0.5f * (we - wi) - 0.010f}, 0.005f);
     f.box(Sdf::Add, translate(0, D + 0.090f, 0.5f * (I.cam.z + E.cam.z)), {H, 0.024f, 0.5f * (E.cam.z - I.cam.z) + 0.034f}, 0.006f, 0.022f);
     f.box(Sdf::Add, translate(0, top - 0.005f, 0.5f * (I.cam.z + E.cam.z)), {H, 0.007f, 0.5f * (E.cam.z - I.cam.z) + 0.040f}, 0.002f, 0.004f);
-    for (int t = 0; t < kThrows; ++t) {
+    for (int t = 0; t < d.throws; ++t) {
         const float x = float(2 - t) * d.pitch + sg;
         const Vec3 fi = d.inFlange + Vec3{x, 0, 0}, fe = d.exFlange + Vec3{x, 0, 0};
         // Port bosses and flanges
@@ -141,7 +141,7 @@ static Mesh headMesh(const Datums& d) {   // right-hand head in bank coordinates
     f.half(Sdf::And, {0, -1, 0}, -D).half(Sdf::And, {0, 1, 0}, top).half(Sdf::And, {1, 0, 0}, H).half(Sdf::And, {-1, 0, 0}, H);
     // Cam gallery: open box above the spring seats
     f.box(Sdf::Sub, translate(0, D + 0.108f, 0.5f * (I.cam.z + E.cam.z)), {H - 0.007f, 0.030f, 0.5f * (E.cam.z - I.cam.z) + 0.030f}, 0.005f).finish(kCastAlu);
-    for (int t = 0; t < kThrows; ++t) {
+    for (int t = 0; t < d.throws; ++t) {
         const float x = float(2 - t) * d.pitch + sg;
         const Vec3 o{x, 0, 0};
         // Plug tower, added back into the gallery
@@ -178,13 +178,13 @@ static Mesh headMesh(const Datums& d) {   // right-hand head in bank coordinates
         f.capsule(Sdf::Sub, {x - 0.032f, D + 0.0265f, 0.026f}, {x + 0.032f, D + 0.0265f, 0.026f}, 0.0042f, 0.0042f).finish(kCastAlu);
     }
     // Cam journals: bearing webs with bored saddles
-    for (int j = 0; j <= kThrows; ++j) {
+    for (int j = 0; j <= d.throws; ++j) {
         const float x = clampf((2.5f - float(j)) * d.pitch + sg, -H + 0.011f, H - 0.011f);
         for (const Vec3& cam : {I.cam, E.cam}) f.box(Sdf::Add, translate(x, D + 0.092f, cam.z), {0.0085f, 0.021f, 0.022f}, 0.002f, 0.003f);
     }
     for (const Vec3& cam : {I.cam, E.cam}) f.cyl(Sdf::Sub, {-H - 0.02f, cam.y, cam.z}, {H + 0.02f, cam.y, cam.z}, 0.0142f);
     f.half(Sdf::And, {0, 1, 0}, top);
-    for (int j = 0; j <= kThrows; ++j) for (int q = -1; q < 2; q += 2) {
+    for (int j = 0; j <= d.throws; ++j) for (int q = -1; q < 2; q += 2) {
         const float x = clampf((2.5f - float(j)) * d.pitch + sg, -H + 0.010f, H - 0.010f);
         f.cyl(Sdf::Sub, {x, D + 0.004f, float(q) * (rb + 0.0115f)}, {x, D + 0.09f, float(q) * (rb + 0.0115f)}, 0.0055f);
     }
@@ -208,7 +208,7 @@ static Mesh coverMesh(const Datums& d) {   // cam cover: two barrel roofs joined
     for (const Vec3& cam : {I, E}) f.capsule(Sdf::Add, {-H + 0.036f, cam.y + 0.002f, cam.z}, {H - 0.036f, cam.y + 0.002f, cam.z}, 0.0292f, 0.0292f, 0.004f);
     f.box(Sdf::Add, translate(0, y0 + 0.008f, zc), {H - 0.022f, 0.0165f, hw - 0.006f}, 0.004f, 0.004f);
     f.end(Sdf::Sub).finish(kCastAlu);
-    for (int t = 0; t < kThrows; ++t) {
+    for (int t = 0; t < d.throws; ++t) {
         const float x = float(2 - t) * d.pitch + sg;
         f.cyl(Sdf::Add, {x, y0, 0.002f}, {x, y0 + 0.032f, 0.002f}, 0.0205f, 0.0015f, 0.004f);
         f.cyl(Sdf::Sub, {x, y0 - 0.01f, 0.002f}, {x, y0 + 0.05f, 0.002f}, 0.0126f);
@@ -293,7 +293,7 @@ void buildBlock(BuildContext& c) {
         a.part(b ? "left cam cover" : "right cam cover", std::move(cv), gCovers, kClip | kCasing, cCover).explode = up * 0.37f;
 
         Mesh liners, gasket, guides, bolts, coils, plugs;
-        for (int t = 0; t < kThrows; ++t) {
+        for (int t = 0; t < d.throws; ++t) {
             const Xform q = d.cyl(2 * t + b);
             Mesh l = tube(rb + 0.0025f, rb, D - 0.074f, 72, 0.0006f).paint(kSteel);
             l.bind(kFieldLump, [t, b](const Vertex&) { return float(lump::kLiner + (2 * t + b) * 2); });
@@ -320,7 +320,7 @@ void buildBlock(BuildContext& c) {
         // Multi-layer steel head gasket
         std::vector<Vec2> o = {{-H, -rb - 0.0165f}, {H, -rb - 0.0165f}, {H, rb + 0.0165f}, {-H, rb + 0.0165f}};
         std::vector<std::vector<Vec2>> holes;
-        for (int t = 0; t < kThrows; ++t) { std::vector<Vec2> r; for (int j = 0; j < 48; ++j) { const float q = 2 * kPiF * float(j) / 48; r.push_back({d.cylX(2 * t + b) + (rb + 0.0008f) * std::cos(q), (rb + 0.0008f) * std::sin(q)}); } holes.push_back(r); }
+        for (int t = 0; t < d.throws; ++t) { std::vector<Vec2> r; for (int j = 0; j < 48; ++j) { const float q = 2 * kPiF * float(j) / 48; r.push_back({d.cylX(2 * t + b) + (rb + 0.0008f) * std::cos(q), (rb + 0.0008f) * std::sin(q)}); } holes.push_back(r); }
         gasket = extrude(o, 0.0008f, 0, holes).paint(kCopper);
         a.part("head gasket", gasket.transformed(Xform{{1, 0, 0}, k.Z, k.Y * (dot(cross(Vec3{1, 0, 0}, k.Z), k.Y) > 0 ? 1.0f : -1.0f), k.Y * (D - 0.0004f)}), gHeads, kClip | kCasing, cSteel).explode = up * 0.085f;
         // Cover perimeter bolts

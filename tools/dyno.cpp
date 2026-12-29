@@ -7,15 +7,17 @@ using namespace bench;
 
 int main(int argc, char** argv) {
     Setup su;
-    double lo = 1000, hi = 9000, st = 1000;
+    double lo = 1000, hi = 0, st = 1000;
     int threads = 4;
     for (int i = 1; i < argc; ++i) {
         const std::string k = argv[i];
         if (k == "-r" && i + 3 < argc) { lo = atof(argv[i + 1]); hi = atof(argv[i + 2]); st = atof(argv[i + 3]); i += 3; }
         else if (k == "-j" && i + 1 < argc) threads = atoi(argv[++i]);
+        else if (k == "-car" && i + 1 < argc) su.spec = carNamed(argv[++i]);          // before any other option that changes a dimension
         else if (i + 1 < argc && su.option(k, atof(argv[i + 1]))) ++i;
         else { std::printf("unknown option %s\n", k.c_str()); return 1; }
     }
+    if (hi <= 0) hi = 1000 * std::floor(su.spec.fuelCut / 1000);
     std::vector<double> rpms;
     for (double r = lo; r <= hi + 1; r += st) rpms.push_back(r);
     std::vector<Result> res(rpms.size());

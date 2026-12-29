@@ -38,12 +38,13 @@ private:
     };
     struct Path { float delay = 0, gain = 0; };
     double rate_;
-    P3 pos_[kCount];
+    P3 pos_[kCount], out_;
     std::vector<float> buf_;                 // kCount rings of kLen samples
     int w_ = 0;
     float qPrev_[5]{};
     float hold_[kCount]{}; int glide_ = 0, glideLen_ = 1;      // after adopt(): sources glide from their last value
-    Biquad panel_[3], block_[4], valve_[3], jet_[kTips], hiss_, fanN_[2], dc_[2], shadow_[2];
+    Biquad panel_[3], block_[4], valve_[3], jet_[kMaxTips], hiss_, fanN_[2], dc_[2], shadow_[2];
+    float tankVoice_, blockVoice_;
     Listener cur_, target_;
     Path path_[kCount][2][2];                // source, ear, direct / floor reflection
     float lpEar_[kCount][2]{}, lpCoef_[kCount][2]{};

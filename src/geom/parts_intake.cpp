@@ -91,7 +91,7 @@ static Mesh airboxMesh(Vec3 c, float side, float k) {        // k: size against 
 // The tank sits on the bellmouths, the air cleaners level with its outlets.
 static float bellmouthTop(const BuildContext& c) {
     float y = -1;
-    for (int i = 0; i < kCyl; ++i) { const RunnerPath r = runner(c, i); y = std::max(y, r.path.at(r.mouth).y); }
+    for (int i = 0; i < c.d.cylinders; ++i) { const RunnerPath r = runner(c, i); y = std::max(y, r.path.at(r.mouth).y); }
     return y;
 }
 static float tankSplit(float mouthY) { return mixf(mouthY - 0.040f, mouthY + 0.082f, 0.52f); }
@@ -105,14 +105,14 @@ void buildIntake(BuildContext& c) {
     const float rt = float(s.throttleDia) * 0.5f, rp = float(s.portDia) * 0.5f, rm = float(s.trumpetDia) * 0.5f;
     std::vector<RunnerPath> run;
     float mouthY = -1, plateY = 0;
-    for (int i = 0; i < kCyl; ++i) { run.push_back(runner(c, i)); mouthY = std::max(mouthY, run.back().path.at(run.back().mouth).y); plateY += run.back().path.at(run.back().plate).y / kCyl; }
+    for (int i = 0; i < d.cylinders; ++i) { run.push_back(runner(c, i)); mouthY = std::max(mouthY, run.back().path.at(run.back().mouth).y); plateY += run.back().path.at(run.back().plate).y / d.cylinders; }
     const Vec3 m0 = run[0].path.at(run[0].mouth);
 
     // --- Runners: port adapter below the plate, trumpet with a rolled bellmouth above it ---
     Mesh adapters, trumpets, screws, injectors, plates;
     const Mesh body = bodyMesh(rt);
     Mesh bodies;
-    for (int i = 0; i < kCyl; ++i) {
+    for (int i = 0; i < d.cylinders; ++i) {
         const RunnerPath& r = run[size_t(i)];
         const float lp = r.plate - 0.0225f;
         const auto rad = [&](float q) { return mixf(rp, rt, smoothf(r.flange, r.plate, q)) + 0.0036f; };
@@ -165,7 +165,7 @@ void buildIntake(BuildContext& c) {
         act.append(cylinder(0.0052f, pf.x - pr.x + 0.10f, 16).paint(kSteel), alignY({pr.x - 0.05f, pf.y, pf.z}, {1, 0, 0}));
         act.append(box({0.018f, 0.030f, 0.026f}, 0.004f).paint(kCastAlu), translate(pr.x - 0.066f, pf.y + 0.006f, pf.z + side * 0.004f));
         act.append(cylinder(0.0155f, 0.052f, 28, 0.002f).paint(kDarkSteel), alignY({pr.x - 0.066f, pf.y + 0.020f, pf.z + side * 0.006f}, {0, 1, 0}));
-        for (int t = 0; t + 1 < kThrows; ++t) act.append(cylinder(0.0098f, 0.012f, 20, 0.001f).paint(kBrass), alignY({0.5f * (run[size_t(2 * t + b)].path.at(run[size_t(2 * t + b)].plate).x + run[size_t(2 * t + 2 + b)].path.at(run[size_t(2 * t + 2 + b)].plate).x) - 0.006f, pf.y, pf.z}, {1, 0, 0}));
+        for (int t = 0; t + 1 < d.throws; ++t) act.append(cylinder(0.0098f, 0.012f, 20, 0.001f).paint(kBrass), alignY({0.5f * (run[size_t(2 * t + b)].path.at(run[size_t(2 * t + b)].plate).x + run[size_t(2 * t + 2 + b)].path.at(run[size_t(2 * t + 2 + b)].plate).x) - 0.006f, pf.y, pf.z}, {1, 0, 0}));
     }
     a.part("throttle actuators", std::move(act), gIntake, kClipCross, cSteel).explode = {0, 0.40f, 0};
 
@@ -196,7 +196,7 @@ void buildIntake(BuildContext& c) {
     const float ym = mixf(yb, yt, 0.52f), hl = d.half + 0.004f;
     for (int k = 0; k < 6; ++k) for (int q = -1; q < 2; q += 2) tb.append(capScrew(0.0055f).paint(kSteel), translate(mixf(-hl + 0.03f, hl - 0.03f, float(k) / 5), ym + 0.0066f, float(q) * (hw + 0.0070f)));
     // Rubber gaiters seal the trumpets into the tank floor
-    for (int i = 0; i < kCyl; ++i) {
+    for (int i = 0; i < d.cylinders; ++i) {
         const Path& p = run[size_t(i)].path; float q = run[size_t(i)].plate;
         while (q < run[size_t(i)].mouth && p.at(q).y < yb + 0.002f) q += 0.001f;
         tb.append(lathe({{rm + 0.001f, -0.008f}, {rm + 0.0055f, -0.008f}, {rm + 0.0085f, 0.004f}, {rm + 0.0085f, 0.007f}, {rm + 0.001f, 0.007f}}, 36).paint(kRubber), p.frame(q));

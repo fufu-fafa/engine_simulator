@@ -3,14 +3,27 @@
 #include <iterator>
 #include <mutex>
 #include <thread>
+#include "../render/renderer.h"
 
 namespace geo {
 
-Datums::Datums(const EngineSpec& s) {
+Datums::Datums(const EngineSpec& s) : cylinders(s.cylinders), banks(s.banks), throws(s.throws) {
     a = float(0.5 * s.bankAngle * v10::kDeg); B = float(s.bore); R = float(s.crankR()); L = float(s.rodLength);
-    pitch = float(s.borePitch); stag = float(s.rodWidth); deck = float(s.deckHeight());
-    half = 2 * pitch + 0.5f * stag + 0.5f * B + 0.011f;
+    pitch = float(s.borePitch); rodW = float(s.rodWidth); stag = banks > 1 ? rodW : 0; deck = float(s.deckHeight());
+    mid = float(s.midThrow());
+    half = mid * pitch + 0.5f * stag + 0.5f * B + (banks > 1 ? 0.011f : 0.014f);
     inAng = float(s.intakeAngle * v10::kDeg); exAng = float(s.exhaustAngle * v10::kDeg);
+    if (s.machine == Machine::Civic) {
+        // Cams close together above the levers, a wide pent roof, and a cover joint below the cams
+        rockers = true; camEnd = 0.0190f;
+        stemLen = 0.0975f; finger = 0.0400f; padOff = 0.0145f; camR = 0.0150f; padH = 0.0060f;
+        roof = 0.0180f * B / 0.087f; railU = 0.099f;
+        inFlange = {0, deck + 0.040f, -0.080f}; inDir = normalize({0, std::sin(0.30f), -std::cos(0.30f)});
+        exFlange = {0, deck + 0.036f, 0.079f}; exDir = normalize({0, -std::sin(0.26f), std::cos(0.26f)});
+        ratio = finger / (finger - padOff);
+        frontX = half + 0.004f; rearX = -half - 0.004f;
+        return;
+    }
     ratio = finger / (finger - padOff);
     const float k = B / 0.088f;
     roof *= k;
@@ -38,7 +51,8 @@ Datums::Valve Datums::valve(int k) const {
     v.seat = {x, deck + roof - std::fabs(w - 0.002f) * std::tan(ang), w};
     v.tip = v.seat + v.axis * stemLen;
     v.out = in ? Vec3{0, -std::sin(ang), -std::cos(ang)} : Vec3{0, -std::sin(ang), std::cos(ang)};
-    v.pivot = v.tip + v.out * finger - v.axis * 0.001f;
+    if (rockers) v.out = -v.out;
+    v.pivot = v.tip + v.out * finger + v.axis * (rockers ? 0.0040f : -0.001f);
     v.cam = v.tip + v.out * padOff + v.axis * (padH + camR);
     return v;
 }
@@ -52,12 +66,24 @@ std::function<float(const Vertex&)> BuildContext::cells(int pipe, float s0, floa
     };
 }
 
+void floorPart(BuildContext& c) {
+    const float fy = float(c.lay.floorY);
+    Mesh f; Vertex v; v.n = {0, 1, 0}; v.mat = kFloor;
+    for (auto p : {Vec3{-14, fy, -12}, Vec3{-14, fy, 12}, Vec3{12, fy, 12}, Vec3{12, fy, -12}}) { v.p = p; f.v.push_back(v); }
+    f.i = {0, 1, 2, 0, 2, 3};
+    c.a.part("floor", std::move(f), gFloor, gfx::kNoShadow);
+}
+
 Assembly buildAssembly(const EngineSpec& s, const v10::Engine& e, const std::function<void(float, const char*)>& progress) {
     // The part families do not depend on each other, so each is generated on its own thread and merged in order.
     struct Family { void (*build)(BuildContext&); const char* text; float share; };
-    static const Family fam[] = {{buildBlock, "Casting the block and cylinder heads", 0.36f}, {buildRotating, "Forging the crankshaft, rods and pistons", 0.18f}, {buildIntake, "Moulding the intake", 0.16f},
+    static const Family lfa[] = {{buildBlock, "Casting the block and cylinder heads", 0.36f}, {buildRotating, "Forging the crankshaft, rods and pistons", 0.18f}, {buildIntake, "Moulding the intake", 0.16f},
                                  {buildExhaust, "Bending the equal-length manifolds", 0.14f}, {buildSystems, "Plumbing coolant and oil", 0.12f}};
-    constexpr size_t kN = std::size(fam);
+    static const Family civic[] = {{buildCivicBlock, "Casting the block and the cylinder head", 0.36f}, {buildRotating, "Forging the crankshaft, rods and pistons", 0.18f}, {buildCivicIntake, "Casting the intake manifold", 0.16f},
+                                   {buildCivicExhaust, "Bending the header and the exhaust", 0.14f}, {buildCivicSystems, "Fitting gearbox, radiator and belts", 0.12f}};
+    static_assert(std::size(lfa) == std::size(civic));
+    const Family* fam = s.machine == Machine::Civic ? civic : lfa;
+    constexpr size_t kN = std::size(lfa);
     std::array<Assembly, kN> part;
     std::mutex m;
     float done = 0.02f;
@@ -92,7 +118,7 @@ Assembly buildAssembly(const EngineSpec& s, const v10::Engine& e, const std::fun
     if (progress) progress(1.0f, "Uploading to the graphics card");
     static const char* enclosed[] = {"connecting rod", "piston", "intake valve", "exhaust valve", "intake spring", "exhaust spring", "intake finger", "exhaust finger", "follower pivots", "right intake camshaft", "right exhaust camshaft",
                                      "left intake camshaft", "left exhaust camshaft", "chain inner links", "chain outer links", "chain guide", "flywheel and clutch", "cylinder liners", "valve guides and seats", "spark plugs", "catalyst bricks", "muffler internals",
-                                     "bypass flap", "propeller shaft", "throttle plate", "crankshaft"};
+                                     "bypass flap", "propeller shaft", "throttle plate", "crankshaft", "VTEC intake rocker", "VTEC exhaust rocker", "rocker shafts", "intake camshaft", "exhaust camshaft"};
     for (Part& p : a.parts) { p.tris = a.meshes[size_t(p.mesh)].tris(); for (const char* n : enclosed) p.hidden |= p.name == n; }
     return a;
 }

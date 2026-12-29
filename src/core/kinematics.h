@@ -34,6 +34,7 @@ struct CamProfile {
     double half = 1.0, lift = 0.0;   // half duration in crank radians, peak lift in metres
     CamProfile() = default;
     explicit CamProfile(const ValveSpec& v) : half(0.5 * v.duration * kDeg), lift(v.lift) {}
+    explicit CamProfile(const Lobe& l) : half(0.5 * l.duration * kDeg), lift(l.lift) {}
     static constexpr double C2 = -1.61865234375, C10 = 1.294921875, C18 = -1.0791015625, C26 = 0.498046875, C34 = -0.09521484375;
     // phi: crank angle from the lobe centre
     void eval(double phi, double& y, double& dy) const {

@@ -28,6 +28,7 @@ struct Cylinder {
     // Valves
     PoppetValve inV, exV;
     double inCam = 0, exCam = 0, inSlope = 0, exSlope = 0;   // cam lift and dlift/dtheta
+    bool inHigh = true, exHigh = true;                       // VTEC: the big lobes work the valves
     SliderCrank::Motion mo{};                                // crank-slider state at phi
     double heatCap = 1, mR = 1;                              // m cv and m R of the charge
 

@@ -8,8 +8,8 @@
 namespace geo {
 
 using v10::EngineSpec;
-using v10::kCyl;
-using v10::kThrows;
+using v10::Machine;
+using v10::kMaxCyl;
 
 inline Vec3 v3(v10::P3 p) { return {float(p.x), float(p.y), float(p.z)}; }
 
@@ -29,25 +29,33 @@ constexpr int kCount = 190;
 // Every datum the parts need, derived from the spec alone.
 struct Datums {
     explicit Datums(const EngineSpec& s);
-    float a, B, R, L, pitch, stag, deck, half;        // half bank angle, bore, crank radius, rod, spacing, bank stagger, deck height, half length
-    float cylX(int i) const { return float(2 - i / 2) * pitch + (i % 2 ? -0.5f : 0.5f) * stag; }
+    int cylinders, banks, throws;
+    float a, B, R, L, pitch, stag, deck, half;        // half bank angle, bore, crank radius, rod, spacing, bank stagger (0 in line), deck height, half length
+    float rodW, mid;                                  // big-end width; the throw in the middle, counted from the front
+    float throwX(int t) const { return (mid - float(t)) * pitch; }
+    float mainX(int j) const { return (mid + 0.5f - float(j)) * pitch; }      // main bearing j = 0 .. throws
+    float cylX(int i) const { return throwX(i / banks) + (i % 2 ? -0.5f : 0.5f) * stag; }
     // Bank frame: local x along the crank, y up the bores, z outboard. Left-bank frames are turned half round about
     // the bore axis so that they stay right-handed.
     Xform bank(int b) const;
-    Xform cyl(int i) const { Xform m = bank(i % 2); m.T.x = cylX(i); return m; }
+    Xform cyl(int i) const { Xform m = bank(i % banks); m.T.x = cylX(i); return m; }
     // Mirror image frame used for the left-hand castings.
     Xform bankMirror(int b) const;
-    // Valves in cylinder coordinates: k = 0/1 intake pair, 2/3 exhaust pair.
+    // Valves in cylinder coordinates: k = 0/1 intake pair, 2/3 exhaust pair. A lever pushes each one open: on the LFA a
+    // finger that pivots outboard of the valve, on the K24 a rocker on a shaft near the spark plugs. out points from the
+    // valve towards the pivot, pad is where the cam presses.
     struct Valve { Vec3 seat, axis, tip, out, pivot, cam; };
     Valve valve(int k) const;
+    bool rockers = false;
     float inAng, exAng, stemLen = 0.104f, finger = 0.040f, padOff = 0.015f, camR = 0.016f, padH = 0.0055f, ratio;
     float roof = 0.0115f;                              // height of the combustion chamber roof above the deck
     Vec3 inFlange, inDir, exFlange, exDir;             // port exits in cylinder coordinates
     float railU = 0.112f;                              // cover joint above the deck
     float frontX, rearX;
+    float camEnd = 0.011f;                             // the last cam bearings sit this far inside the ends of the head
 };
 
-enum class Anim : uint8_t { Static, Crank, Rod, Piston, Valve, Spring, Finger, Cam, Plate, Fan, Accessory, Chain, Belt, Shaft, HalfShaft, Flap, Engine };
+enum class Anim : uint8_t { Static, Crank, Rod, Piston, Valve, Spring, Finger, HighRocker, Cam, Plate, Fan, Accessory, Chain, Belt, Shaft, HalfShaft, Flap, Engine };
 
 enum Group : int { gBlock, gHeads, gCovers, gFront, gRotating, gValvetrain, gIntake, gExhaust, gCooling, gOil, gDrive, gStand, gFloor, gGroups };
 
@@ -66,6 +74,7 @@ struct Part {
     Vec3 explode;                           // direction and distance in exploded view
     float ratio = 1;                        // speed relative to the crank for rotating accessories
     bool hidden = false;                    // fully enclosed by closed castings
+    bool onEngine = false;                  // shakes with the engine although its group does not
     Fit fit = Fit::Always;
     size_t tris = 0;
 };
@@ -76,9 +85,9 @@ struct Assembly {
     std::vector<Mesh> meshes;
     std::vector<Part> parts;
     std::vector<ChainLoop> chains;          // timing chains, one per bank
-    std::array<std::vector<Vec3>, kCyl> headers;    // routed primary centrelines
-    float headerLen[kCyl]{};                // achieved developed lengths, m
-    float headerGap = 0, headerBend = 0, pipeBend = 0, pipeLen = 0, openTail = 0;   // routing quality
+    std::array<std::vector<Vec3>, kMaxCyl> headers; // routed primary centrelines
+    float headerLen[kMaxCyl]{};             // achieved developed lengths, m
+    float headerGap = 0, headerBend = 0, pipeBend = 0, pipeLen = 0, openTail = 0, secondaryLen = 0;   // routing quality
     int add(Mesh m) { meshes.push_back(std::move(m)); return int(meshes.size()) - 1; }
     Part& part(const char* name, Mesh m, int group, uint32_t flags = 0, int cap = -1) {
         Part p; p.name = name; p.mesh = add(std::move(m)); p.group = group; p.flags = flags; p.cap = cap; parts.push_back(p); return parts.back();
@@ -99,12 +108,17 @@ struct BuildContext {
     std::function<float(const Vertex&)> cells(int pipe, float sFrom, float sTo, float pipeFrom, float pipeTo) const;
 };
 
-void buildBlock(BuildContext& c);
-void buildRotating(BuildContext& c);
+void buildRotating(BuildContext& c);              // crank, rods, pistons, valve gear, cams, chains: any engine
+void buildBlock(BuildContext& c);                 // LFA
 void buildIntake(BuildContext& c);
 float airCleanerBase(const BuildContext& c);      // height of the underside of the air cleaners, for the stand
 void buildExhaust(BuildContext& c);
 void buildSystems(BuildContext& c);
+void buildCivicBlock(BuildContext& c);
+void buildCivicIntake(BuildContext& c);
+void buildCivicExhaust(BuildContext& c);
+void buildCivicSystems(BuildContext& c);
+void floorPart(BuildContext& c);                  // what everything stands on
 
 // Generates the whole machine. progress receives 0..1 and a short description of the current step.
 Assembly buildAssembly(const EngineSpec& s, const v10::Engine& e, const std::function<void(float, const char*)>& progress = nullptr);

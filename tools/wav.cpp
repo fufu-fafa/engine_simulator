@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 #include "../src/core/acoustics.h"
+#include "bench.h"
 using namespace v10;
 
 int main(int argc, char** argv) {
@@ -12,13 +13,18 @@ int main(int argc, char** argv) {
     P3 pos{-4.6, 0.9, 1.6};
     double hold = 8000;
     EngineSpec spec;
+    bool front = false;
     for (int i = 1; i < argc; ++i) {
         if (!std::strcmp(argv[i], "-o") && i + 1 < argc) path = argv[++i];
         else if (!std::strcmp(argv[i], "-s") && i + 1 < argc) script = argv[++i];
-        else if (!std::strcmp(argv[i], "-front")) pos = {2.6, 1.2, 0.8};
+        else if (!std::strcmp(argv[i], "-front")) front = true;
+        else if (!std::strcmp(argv[i], "-car") && i + 1 < argc) { const bool open = spec.straightPipe; spec = bench::carNamed(argv[++i]); spec.straightPipe = open; }
         else if (!std::strcmp(argv[i], "-straight")) spec.straightPipe = true;
         else if (!std::strcmp(argv[i], "-rpm") && i + 1 < argc) hold = atof(argv[++i]);
     }
+    // Both cars are heard from the same places: behind the outlets and to the right, or in front of the engine
+    if (front) pos = {2.6, 1.2, 0.8};
+    if (spec.machine == Machine::Civic) pos = front ? P3{0.8, 1.2, -2.6} : P3{1.6, 0.9, 5.1};
     auto e = std::make_unique<Engine>(spec);
     Acoustics ac(e->spec, e->rate);
     LoudnessRider ride;
@@ -57,7 +63,7 @@ int main(int argc, char** argv) {
         run(0.6, [&](double) { if (e->rpm() > 520) e->ctl.starter = false; });
         run(2.6, [&](double) { if (e->rpm() > 520) e->ctl.starter = false; });
         for (double p : {0.35, 0.6, 1.0}) { run(0.35, [&](double) { e->ctl.pedal = p; }); run(1.3, [&](double) { e->ctl.pedal = 0; }); }
-        run(6.5, [&](double u) { e->ctl.mode = LoadMode::DynoHold; e->ctl.pedal = 1; e->ctl.dynoRpm = 1800 + 7300 * u; });
+        run(6.5, [&](double u) { e->ctl.mode = LoadMode::DynoHold; e->ctl.pedal = 1; e->ctl.dynoRpm = lerpv(1800.0, e->spec.fuelCut - 400, u); });
         run(3.2, [&](double) { e->ctl.mode = LoadMode::Neutral; e->ctl.pedal = 0; });
     }
     FILE* f = std::fopen(path.c_str(), "wb");

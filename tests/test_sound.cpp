@@ -1,6 +1,8 @@
 // Does it sound like the car? Engine orders are measured in step with the crank and compared with what a real LFA
 // does in twelve full pulls of a road recording (see README): one note, the firing rate, with its harmonics and
 // little in between. And nothing may ring that the engine does not drive.
+// There is no recording of the Civic to go by. It has to do what any four-cylinder with even firing does.
+// Give it lfa or civic to test only one of them.
 #include <chrono>
 #include <complex>
 #include <cstdio>
@@ -27,8 +29,15 @@ Listener standAt(P3 at, double yaw, double pitch, double dist) {     // the app'
     return l;
 }
 
-std::unique_ptr<Engine> hold(double rpm, double pedal, double rate, bool straight = false) {
-    EngineSpec s; s.straightPipe = straight;
+// Where the listener stands: behind the car, and beside the engine
+struct Spot { P3 at; double yaw, pitch, dist; };
+const Spot kLfaRear{{-2.75, 0, 0}, 2.75, 0.28, 2.0}, kLfaSide{{0.10, 0.17, 0}, 0.80, 0.26, 2.25}, kCivicRear{{0.34, -0.10, 3.52}, 1.30, 0.28, 2.0}, kCivicSide{{-0.09, 0.08, -0.09}, -0.74, 0.36, 2.1};
+Listener standAt(const Spot& s) { return standAt(s.at, s.yaw, s.pitch, s.dist); }
+const Spot& rear(const EngineSpec& s) { return s.machine == Machine::Civic ? kCivicRear : kLfaRear; }
+const Spot& side(const EngineSpec& s) { return s.machine == Machine::Civic ? kCivicSide : kLfaSide; }
+
+std::unique_ptr<Engine> hold(EngineSpec s, double rpm, double pedal, double rate, bool straight = false) {
+    s.straightPipe = straight;
     auto e = std::make_unique<Engine>(s, rate);
     e->ctl.ignition = true; e->ctl.mode = LoadMode::DynoHold; e->ctl.dynoRpm = rpm; e->ctl.pedal = pedal;
     for (double& o : e->om) o = rpm * kRpm;
@@ -38,13 +47,13 @@ std::unique_ptr<Engine> hold(double rpm, double pedal, double rate, bool straigh
 using Profile = std::array<double, kOrders + 1>;
 
 // A-weighted energy of every half-order at two listening positions, full load, less the noise between the orders
-std::array<Profile, 2> orders(double rpm) {
-    auto e = hold(rpm, 1, 48000);
+std::array<Profile, 2> orders(const EngineSpec& car, double rpm) {
+    auto e = hold(car, rpm, 1, 48000);
     e->ctl.thermalRate = 25;
     e->ecu.exhaustFlap = e->ecu.intakeFlap = 1;
     Acoustics ear[2] = {{e->spec, e->rate}, {e->spec, e->rate}};
-    ear[0].setListener(standAt({-2.75, 0, 0}, 2.75, 0.28, 2.0));
-    ear[1].setListener(standAt({0.10, 0.17, 0}, 0.80, 0.26, 2.25));
+    ear[0].setListener(standAt(rear(car)));
+    ear[1].setListener(standAt(side(car)));
     const long n0 = long(0.32 * e->rate), n = long(0.26 * e->rate);
     constexpr int M = 2 * kOrders + 2;
     std::vector<std::complex<double>> X(2 * M);
@@ -68,15 +77,17 @@ std::array<Profile, 2> orders(double rpm) {
     return out;
 }
 
-// Loudest tone that is no multiple of the engine's half-order, dB relative to the whole sound of the tailpipes or inlets
-double strayTone(double rpm, double pedal, double rate, double& at, bool straight = false) {
-    auto e = hold(rpm, pedal, rate, straight);
+// Loudest tone that is no multiple of the engine's half-order, dB relative to the whole sound of the tailpipes or inlets;
+// of both together in the Civic, whose one throttle all but silences the intake when it is nearly shut
+double strayTone(const EngineSpec& car, double rpm, double pedal, double rate, double& at, bool straight = false) {
+    auto e = hold(car, rpm, pedal, rate, straight);
     e->comb.cyclic = 0;
     e->run(0.7);
     const int N = int(rate * 0.35);
     std::vector<float> v[2];
     for (int s = 0; s < N; ++s) { e->step(); v[0].push_back(e->src.tipQ[0] + e->src.tipQ[1] + e->src.tipQ[2]); v[1].push_back(e->src.snorkQ[0] + e->src.snorkQ[1]); }
     double worst = -99;
+    if (car.machine == Machine::Civic) { for (size_t s = 0; s < v[0].size(); ++s) v[0][s] += v[1][s]; v[1] = v[0]; }
     for (const auto& x : v) {
         double mean = 0, sum = 0, best = 0, bf = 0;
         for (float q : x) mean += q / N;
@@ -96,15 +107,15 @@ double strayTone(double rpm, double pedal, double rate, double& at, bool straigh
 
 // Full-load pull heard from behind the tailpipes: highest level, and how much of what reaches the speakers is clipped
 struct Pull { double db = 0, clipped = 0; };
-Pull pull(bool straight) {
-    auto e = hold(3000, 1, 48000, straight);
+Pull pull(const EngineSpec& car, bool straight) {
+    auto e = hold(car, 3000, 1, 48000, straight);
     Acoustics ac(e->spec, e->rate);
-    ac.setListener(standAt({-2.75, 0, 0}, 2.75, 0.28, 2.0));
+    ac.setListener(standAt(rear(car)));
     LoudnessRider ride;
     Pull p;
     const long n = long(3 * e->rate), n0 = n / 10;
     for (long k = 0; k < n; ++k) {
-        e->ctl.dynoRpm = 3000 + 6000 * double(k) / double(n);
+        e->ctl.dynoRpm = 3000 + (std::min(car.redline, 9000.0) - 3000) * double(k) / double(n);
         e->step();
         float l, r;
         ac.process(e->src, *e, l, r);
@@ -119,10 +130,10 @@ Pull pull(bool straight) {
 // Straight pipes ring as the revs fall past their resonances. How far does what is heard swell up again, coasting down in
 // second gear from 8,000 to 5,500 rpm after a pull that left the pipes hot, dB
 double swell() {
-    auto e = hold(8700, 1, 48000, true);
+    auto e = hold(EngineSpec{}, 8700, 1, 48000, true);
     const EngineSpec& s = e->spec;
     Acoustics ac(s, e->rate);
-    ac.setListener(standAt({0.10, 0.17, 0}, 0.80, 0.26, 2.25));
+    ac.setListener(standAt(kLfaSide));
     LoudnessRider ride;
     const auto step = [&] { float l, r; e->step(); ac.process(e->src, *e, l, r); ride.process(l, r, e->rate, 0.7); return 0.5 * (double(l) * l + double(r) * r); };
     e->ctl.thermalRate = 25;
@@ -164,10 +175,10 @@ Leveling leveling(bool on) {
 
 // The key is turned after twenty silent seconds with the camera beside the engine, and the engine left to idle
 struct Start { double thump = 0, treble = 0; };      // first instant of the starter against the rest of the cranking, dB; share of the idle above 1 kHz, %
-Start start() {
-    auto e = std::make_unique<Engine>(EngineSpec{});
+Start start(const EngineSpec& car) {
+    auto e = std::make_unique<Engine>(car);
     Acoustics ac(e->spec, e->rate);
-    ac.setListener(standAt({0.10, 0.17, 0}, 0.80, 0.26, 2.25));
+    ac.setListener(standAt(side(car)));
     LoudnessRider ride;
     for (long k = 0; k < long(20 * e->rate); ++k) {       // what is left in the pipes of an engine at rest: 21 dB near 1 kHz
         float l = float(3.2e-4 * std::sin(kPi2 * 1000 * double(k) / e->rate)), r = l;
@@ -202,10 +213,62 @@ Start start() {
     return {20 * std::log10(hit / crank), 100 * high / (low + high)};
 }
 
+// The Civic by itself: one note with its harmonics, no whistle, a straight pipe that is louder, a clean start
+int civicTests() {
+    const EngineSpec car = civicK24();
+    const double rpm[4] = {3000, 4500, 6500, 7600};
+    struct Quiet { double rpm, pedal, rate; bool straight; double db = 0, at = 0; };
+    std::vector<Quiet> quiet;
+    for (double rate : {48000.0, 32000.0}) for (bool straight : {false, true}) for (double r : {2000.0, 3000.0, 4500.0, 7000.0}) quiet.push_back({r, 1.0, rate, straight});
+    for (double rate : {48000.0, 32000.0}) for (double r : {2000.0, 3500.0}) quiet.push_back({r, 0.3, rate, false});
+    std::array<std::array<Profile, 2>, 4> P;
+    Start st;
+    Pull loud[2];
+    parallel(7 + quiet.size(), 4, [&](size_t k) {
+        if (k < 2) loud[k] = pull(car, k == 1);
+        else if (k == 2) st = start(car);
+        else if (k < 7) P[k - 3] = orders(car, rpm[k - 3]);
+        else { Quiet& q = quiet[k - 7]; q.db = strayTone(car, q.rpm, q.pedal, q.rate, q.at, q.straight); }
+    });
+    int fails = 0;
+    const auto say = [&](bool ok, const char* f, auto... a) { fails += !ok; std::printf(ok ? "  PASS " : "  FAIL "); std::printf(f, a...); std::printf("\n"); };
+    const char* where[2] = {"Civic, behind the tailpipe", "Civic, beside the engine"};
+    for (int g = 0; g < 2; ++g) {
+        std::printf("%s\n", where[g]);
+        for (int r = 0; r < 4; ++r) {
+            const Profile& q = P[size_t(r)][size_t(g)];
+            double all = 0, pure = 0, between = 0; int who = 0;
+            for (double x : q) all += x;
+            for (int k = 1; k <= kOrders; ++k) if (k % car.cylinders == 0) pure += q[size_t(k)]; else if (q[size_t(k)] > between) { between = q[size_t(k)]; who = k; }
+            say(pure > 0.45 * all, "%.0f rpm: %.0f %% in the firing note and its harmonics; loudest in between %.0f dB (order %.1f)", rpm[r], 100 * pure / all, 10 * std::log10(between / all + 1e-9), 0.5 * who);
+        }
+    }
+    for (bool straight : {false, true}) {
+        const Quiet* w = nullptr;
+        for (const Quiet& q : quiet) if (q.straight == straight && (!w || q.db > w->db)) w = &q;
+        say(w->db < -18, "%s: loudest tone the engine does not drive is %.0f dB below the sound (%.0f Hz at %.0f rpm, %.0f kHz solver)", straight ? "straight pipe" : "silenced", -w->db, w->at, w->rpm, w->rate / 1000);
+    }
+    const double more = loud[1].db - loud[0].db;
+    say(loud[0].db > 100 && loud[0].db < 122, "a race car: up to %.0f dB behind the tailpipe in a full pull", loud[0].db);
+    say(more > 4 && more < 25, "straight-piped up to %.0f dB, %.0f dB louder", loud[1].db, more);
+    say(loud[0].clipped < 0.5 && loud[1].clipped < 1.0, "the leveler copes: %.2f %% of a full pull is clipped, straight-piped %.2f %%", loud[0].clipped, loud[1].clipped);
+    say(st.thump < 9, "no thump: the starter, free until the first compression, sets in %.0f dB %s the rest of the cranking", std::fabs(st.thump), st.thump > 0 ? "above" : "below");
+    say(st.treble < 50, "an engine, not a hiss: %.0f %% of the idle is above 1 kHz", st.treble);
+    return fails;
+}
+
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
     const auto t0 = std::chrono::steady_clock::now();
+    const std::string only = argc > 1 ? argv[1] : "";
+    const EngineSpec lfa;
+    int fails = only == "lfa" ? 0 : civicTests();
+    if (only == "civic") {
+        std::printf(fails ? "\n%d FAILED" : "\nAll sound tests passed", fails);
+        std::printf("  (%.1f s)\n", std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
+        return fails ? 1 : 0;
+    }
     // Real car: share of the tone in the firing note and its harmonics, loudest order in between, centre of the tone
     struct Range { const char* name; double rpm[2]; double pure, between, hz; };
     const Range real[4] = {{"3,000 to 4,500 rpm", {3300, 4000}, 91, -18, 446}, {"4,500 to 6,000 rpm", {4700, 5500}, 81, -15, 694}, {"6,000 to 7,500 rpm", {6300, 7100}, 92, -19, 671}, {"7,500 to 9,000 rpm", {7900, 8700}, 95, -23, 763}};
@@ -218,13 +281,12 @@ int main() {
     Pull loud[2];
     double coast = 0;
     parallel(12 + quiet.size(), 4, [&](size_t k) {
-        if (k == 8 + quiet.size()) st = start();
+        if (k == 8 + quiet.size()) st = start(lfa);
         else if (k == 11 + quiet.size()) coast = swell();
-        else if (k > 8 + quiet.size()) { const size_t j = k - 9 - quiet.size(); loud[j] = pull(j == 1); }
-        else if (k < 8) P[7 - k] = orders(real[(7 - k) / 2].rpm[(7 - k) % 2]);
-        else { Quiet& q = quiet[k - 8]; q.db = strayTone(q.rpm, q.pedal, q.rate, q.at, q.straight); }
+        else if (k > 8 + quiet.size()) { const size_t j = k - 9 - quiet.size(); loud[j] = pull(lfa, j == 1); }
+        else if (k < 8) P[7 - k] = orders(lfa, real[(7 - k) / 2].rpm[(7 - k) % 2]);
+        else { Quiet& q = quiet[k - 8]; q.db = strayTone(lfa, q.rpm, q.pedal, q.rate, q.at, q.straight); }
     });
-    int fails = 0;
     const char* where[2] = {"Behind the tailpipes", "Beside the engine"};
     for (int g = 0; g < 2; ++g) {
         std::printf("%s                        firing note and harmonics      loudest in between     centre of the tone\n", where[g]);

@@ -11,7 +11,7 @@ using geo::Xform;
 struct ViewOptions {
     int mode = 0;                       // see gfx::Frame::mode
     bool xray = false, section = false;
-    int sectionAxis = 0;                // 0 across the engine, 1 along the right bank, 2 along the left bank, 3 lengthwise
+    int sectionAxis = 0;                // 0 across the engine, 1 along the right (or only) bank, 2 along the left bank, 3 lengthwise
     float sectionPos = 0;               // 0..1 of the engine, measured along the plane normal
     float explode = 0;                  // 0..1
     float shake = 1;                    // exaggeration of the motion on the mounts
@@ -23,7 +23,7 @@ struct ViewOptions {
 struct Camera { Vec3 at{0, 0.2f, 0}; float yaw = 0.8f, pitch = 0.35f, dist = 2.2f, fov = 0.60f; Vec3 eye() const { return at + Vec3{std::cos(pitch) * std::cos(yaw), std::sin(pitch), std::cos(pitch) * std::sin(yaw)} * dist; } };
 
 struct Preset { const char *name, *brief; Camera cam; ViewOptions view; };     // brief: label for narrow windows
-const std::vector<Preset>& presets();
+const std::vector<Preset>& presets(v10::Machine m);          // the same eight views of either car
 
 // Owns the generated machine and turns simulation snapshots into renderer frames.
 class Scene {

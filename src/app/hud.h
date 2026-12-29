@@ -17,13 +17,14 @@ struct HudState {
     v10::EngineSpec edit;                    // build sheet being edited
     bool wantRebuild = false, wantSweep = false, wantCsv = false, camJump = false;
     std::vector<v10::Pipe> pipes;            // layout of the gas network currently simulated
-    int iPrimary[kCyl]{}, iExh[2]{}, iTip = 0, iTrumpet[kCyl]{}, iPort[kCyl]{};
+    std::vector<int> exhaust[kMaxCyl];       // the way out for each cylinder: primary first
+    int iTrumpet[kMaxCyl]{}, iPort[kMaxCyl]{};
     float building = -1; const char* buildStep = "";
     float fps = 0; std::string csvNote;
     float freeX = 0, freeY = 0, fit = 1;     // centre of the area between the panels (screen halves) and the zoom that fits it
 };
 
 void drawHud(HudState& h, SimThread& sim, const Snapshot& s, float dt);
-void drawLoading(float progress, const char* step);
+void drawLoading(const char* name, float progress, const char* step);
 
 }  // namespace app

@@ -49,7 +49,7 @@ void buildExhaust(BuildContext& c) {
     Vec3 colP[2], colD[2];
 
     // --- Manifolds. The right side is routed and mirrored, shifted by the bank stagger ---
-    std::vector<RoutedTube> T(kThrows);
+    std::vector<RoutedTube> T(d.throws);
     // Everything below is laid out relative to the exhaust ports and scaled with the tube length, so other bank
     // angles, bores and primary lengths route themselves. Short primaries pull the collector forward.
     const Vec3 port = d.cyl(0).point(d.exFlange);
@@ -62,7 +62,7 @@ void buildExhaust(BuildContext& c) {
         // One lane each: the front tube runs back along the block, the next two below and outside it, and the rear
         // pair first loops forward over the top to use up its length.
         const int slot[5] = {1, 2, 3, 4, 0};
-        for (int t = 0; t < kThrows; ++t) {
+        for (int t = 0; t < d.throws; ++t) {
             RoutedTube& q = T[size_t(t)];
             const Xform cy = d.cyl(2 * t);
             q.p0 = cy.point(d.exFlange); q.d0 = cy.dir(d.exDir);
@@ -86,7 +86,7 @@ void buildExhaust(BuildContext& c) {
     }
     for (int b = 0; b < 2; ++b) {
         const Xform m = b ? translate(-d.stag, 0, 0) * scale({1, 1, -1}) : Xform{};
-        for (int t = 0; t < kThrows; ++t) {
+        for (int t = 0; t < d.throws; ++t) {
             const int i = 2 * t + b;
             std::vector<Vec3> pts;
             for (const Vec3& p : T[size_t(t)].p) pts.push_back(m.point(p));
@@ -114,7 +114,7 @@ void buildExhaust(BuildContext& c) {
         Sdf f(kStainless, kStainless);
         auto bundle = [&](Sdf::Mode md, float in, float k) {
             f.begin();
-            for (int t = 0; t < kThrows; ++t) f.capsule(Sdf::Add, m.point(T[size_t(t)].p1) - ax * (in > 0 ? 0.02f : 0.0f), h0 + ax * (lc * 0.86f) + (m.point(T[size_t(t)].p1) - h0) * 0.20f, rp + 0.0010f - in, rx * 0.86f - in, k);
+            for (int t = 0; t < d.throws; ++t) f.capsule(Sdf::Add, m.point(T[size_t(t)].p1) - ax * (in > 0 ? 0.02f : 0.0f), h0 + ax * (lc * 0.86f) + (m.point(T[size_t(t)].p1) - h0) * 0.20f, rp + 0.0010f - in, rx * 0.86f - in, k);
             f.capsule(Sdf::Add, h0 + ax * (lc * 0.62f), h0 + ax * (lc + 0.03f), rx + 0.0040f - in, rx + 0.0002f - in, 0.012f);
             f.end(md);
         };
@@ -258,7 +258,7 @@ void buildExhaust(BuildContext& c) {
 
     // --- Outlets: rolled, brushed, heat-tinted at the ends ---
     Mesh tips;
-    for (int k = 0; k < v10::kTips; ++k) {
+    for (int k = 0; k < s.tips; ++k) {
         const Vec3 t = v3(L.tip[k]), st{mu.x - mx + 0.010f, t.y, t.z};
         const Path p = makePath({st, t}, 0.006f);
         const float r = float(s.tipDia) * 0.5f + kWall;

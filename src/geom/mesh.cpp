@@ -474,4 +474,18 @@ void optimize(Mesh& m) {
     m.v.swap(v);
 }
 
+void flatten(Mesh& m, float minArea, float maxAngle) {
+    std::vector<float> best(m.v.size(), minArea);
+    std::vector<Vec3> to(m.v.size());
+    const float lim = std::cos(maxAngle * kPiF / 180);
+    for (size_t t = 0; t + 2 < m.i.size(); t += 3) {
+        const Vec3 a = m.v[m.i[t]].p, c = cross(m.v[m.i[t + 1]].p - a, m.v[m.i[t + 2]].p - a);
+        const float area = 0.5f * length(c);
+        if (area <= minArea) continue;
+        const Vec3 n = normalize(c);
+        for (size_t j = 0; j < 3; ++j) { const uint32_t v = m.i[t + j]; if (area > best[v] && dot(n, m.v[v].n) > lim) { best[v] = area; to[v] = n; } }
+    }
+    for (size_t v = 0; v < m.v.size(); ++v) if (best[v] > minArea) m.v[v].n = to[v];
+}
+
 }  // namespace geo
