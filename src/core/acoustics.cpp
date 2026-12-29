@@ -165,13 +165,13 @@ void Acoustics::process(const SourceFrame& f, const Engine& e, float& left, floa
 
 void LoudnessRider::process(float& l, float& r, double rate, double volume) {
     const double p = 0.5 * (double(l) * l + double(r) * r);
-    env += (p - env) * (p > env ? 1.0 / (0.030 * rate) : 1.0 / (0.9 * rate));
+    env += (p - env) * (p > env ? 1.0 / (0.030 * rate) : 1.0 / (0.2 * rate));
     // Sound level, dB SPL. Below 65 dB the fader stays where it is: turned up further in the silence before a start, it
     // would bring out the noise of the still air and make a thump of the first turn of the starter.
     const double db = std::max(65.0, 10 * std::log10(env / 4e-10 + 1e-12));
-    // Above 112 dB, which only open pipes or a camera right at the outlets reach, there is hardly any room left: more
-    // gain would only be clipped off again.
-    const double want = -22.0 + 0.42 * (std::min(db, 112.0) - 80.0) + 0.05 * clampv(db - 112.0, 0.0, 23.0);      // dBFS
+    // Above 100 dB, where hardly anything but open pipes plays, there is little room left: more would only be clipped off.
+    const double ride = -22.0 + 0.42 * (std::min(db, 100.0) - 80.0) + 0.20 * clampv(db - 100.0, 0.0, 35.0);
+    const double want = level ? ride : std::min(db, loudest) - loudest - 9.0;       // dBFS
     const double g = std::pow(10.0, (want - db) / 20.0) / 20e-6;
     gain += float((g - gain) * 0.004);
     auto soft = [](float x) { const float a = std::fabs(x); return a < 0.6f ? x : std::copysign(0.6f + 0.38f * std::tanh((a - 0.6f) / 0.38f), x); };

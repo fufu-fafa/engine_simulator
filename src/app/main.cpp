@@ -72,6 +72,7 @@ int main(int argc, char** argv) {
         else if (is("--rebuild")) rebuildAt = num();     // test aid: swap in a different engine while running
         else if (is("--solver")) h.sim.solver = int(num());
         else if (is("--straight")) h.sim.straightPipe = true;
+        else if (is("--no-leveler")) h.sim.leveler = false;
         else if (is("--at")) capAt = num();
         else if (is("--pedal")) capPedal = num();
         else if (is("--slow")) capSlow = num();

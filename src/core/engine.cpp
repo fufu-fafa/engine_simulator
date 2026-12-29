@@ -667,7 +667,7 @@ void Engine::slowStep(double h) {
         catT[b] = n ? T / n : ctl.Tamb;
     }
 
-    // --- Caloric properties of each pipe follow its temperature and composition ---
+    // --- Caloric properties and wall loss of each pipe follow its temperature and composition ---
     const int k = int((slowCount_ / kSlow) % long(net.pipes.size()));
     {
         const Pipe& q2 = net.pipes[k];
@@ -676,6 +676,7 @@ void Engine::slowStep(double h) {
         const float g = float(clampv(Thermo::get().gammaOf(T / q2.n, clampv(y / q2.n, 0.0, 1.0)), 1.24, 1.402));
         const float g0 = net.g[q2.o];
         if (std::fabs(g - g0) > 0.0015f) net.setGamma(k, g0 + 0.5f * (g - g0));
+        net.setWallLoss(k);
     }
 }
 

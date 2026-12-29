@@ -116,6 +116,52 @@ Pull pull(bool straight) {
     return p;
 }
 
+// Straight pipes ring as the revs fall past their resonances. How far does what is heard swell up again, coasting down in
+// second gear from 8,000 to 5,500 rpm after a pull that left the pipes hot, dB
+double swell() {
+    auto e = hold(8700, 1, 48000, true);
+    const EngineSpec& s = e->spec;
+    Acoustics ac(s, e->rate);
+    ac.setListener(standAt({0.10, 0.17, 0}, 0.80, 0.26, 2.25));
+    LoudnessRider ride;
+    const auto step = [&] { float l, r; e->step(); ac.process(e->src, *e, l, r); ride.process(l, r, e->rate, 0.7); return 0.5 * (double(l) * l + double(r) * r); };
+    e->ctl.thermalRate = 25;
+    for (int k = 0; k < 38400; ++k) step();
+    e->ctl.thermalRate = 1;
+    e->ctl.mode = LoadMode::Road; e->ctl.autoShift = false; e->ctl.pedal = 0;
+    e->car.gear = e->car.target = 2; e->car.clutch = 1;
+    e->car.wheel = e->rpm() * kRpm / e->car.ratio(s); e->car.v = e->car.wheel * s.tyreRadius;
+    double low = 1e9, most = 0;
+    while (e->rpm() > 5500 && e->time < 12) {
+        double p = 0; const int n = 9600;
+        for (int k = 0; k < n; ++k) p += step() / n;
+        const double db = 10 * std::log10(p);
+        if (e->rpm() < 8000) { low = std::min(low, db); most = std::max(most, db - low); }
+    }
+    return most;
+}
+
+// What the leveler makes of a sound that gets 20 dB louder, and how much a steady sound creeps up after a loud one
+struct Leveling { double step = 0, creep = 0; };
+Leveling leveling(bool on) {
+    LoudnessRider ride;
+    ride.level = on;
+    const auto play = [&](double db, double seconds) {      // level at the end, dBFS
+        const double a = 20e-6 * std::pow(10, db / 20) * std::sqrt(2.0);
+        double p = 0;
+        const long n = long(seconds * 48000);
+        for (long k = 0; k < n; ++k) { float l = float(a * std::sin(kPi2 * 480 * double(k) / 48000)), r = l; ride.process(l, r, 48000, 0.7); if (k >= n - 4800) p += double(l) * l / 4800; }
+        return 10 * std::log10(p);
+    };
+    Leveling v;
+    const double soft = play(72, 4), loud = play(92, 2);
+    v.step = loud - soft;
+    play(72, 0.7);
+    const double early = play(72, 0.1);
+    v.creep = play(72, 4) - early;
+    return v;
+}
+
 // The key is turned after twenty silent seconds with the camera beside the engine, and the engine left to idle
 struct Start { double thump = 0, treble = 0; };      // first instant of the starter against the rest of the cranking, dB; share of the idle above 1 kHz, %
 Start start() {
@@ -170,8 +216,10 @@ int main() {
     std::array<std::array<Profile, 2>, 8> P;
     Start st;
     Pull loud[2];
-    parallel(11 + quiet.size(), 4, [&](size_t k) {
+    double coast = 0;
+    parallel(12 + quiet.size(), 4, [&](size_t k) {
         if (k == 8 + quiet.size()) st = start();
+        else if (k == 11 + quiet.size()) coast = swell();
         else if (k > 8 + quiet.size()) { const size_t j = k - 9 - quiet.size(); loud[j] = pull(j == 1); }
         else if (k < 8) P[7 - k] = orders(real[(7 - k) / 2].rpm[(7 - k) % 2]);
         else { Quiet& q = quiet[k - 8]; q.db = strayTone(q.rpm, q.pedal, q.rate, q.at, q.straight); }
@@ -203,6 +251,12 @@ int main() {
     fails += !louder + !clean;
     std::printf("  %s louder: up to %.0f dB behind the tailpipes, stock %.0f dB\n", louder ? "PASS" : "FAIL", loud[1].db, loud[0].db);
     std::printf("  %s the leveler copes: %.2f %% of a full pull is clipped\n", clean ? "PASS" : "FAIL", loud[1].clipped);
+    const Leveling on = leveling(true), off = leveling(false);
+    const bool even = coast < 9, levels = on.step > 6 && on.step < 11 && on.creep < 4, fixed = std::fabs(off.step - 20) < 0.1 && std::fabs(off.creep) < 0.1;
+    fails += !even + !levels + !fixed;
+    std::printf("  %s coasting down, what is heard swells by no more than %.1f dB\n", even ? "PASS" : "FAIL", coast);
+    std::printf("Volume leveler\n  %s on: 20 dB more is heard as %.1f dB; %.1f dB of creep once a loud sound is 0.8 s past\n", levels ? "PASS" : "FAIL", on.step, on.creep);
+    std::printf("  %s off: 20 dB more is heard as %.1f dB, creep %.1f dB\n", fixed ? "PASS" : "FAIL", off.step, off.creep);
     const bool soft = st.thump < 6, clear = st.treble < 50;
     fails += !soft + !clear;
     std::printf("Start after a silence, then idle, beside the engine\n  %s no thump: the starter sets in %.0f dB %s the rest of the cranking\n", soft ? "PASS" : "FAIL", std::fabs(st.thump), st.thump > 0 ? "above" : "below");

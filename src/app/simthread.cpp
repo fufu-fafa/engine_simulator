@@ -117,6 +117,8 @@ void SimThread::block() {
     e.spec.fuelRON = s.octane;
     ac_->setListener(s.ear);
     ac_->room = s.room;
+    ride_.level = s.leveler;
+    ride_.loudest = e.spec.straightPipe ? 118 : 97;
 
     float pcm[kBlock * 2], mono[kBlock];
     const double ts = s.timeScale, adv = ts * e.rate / 48000.0;       // solver steps per output sample

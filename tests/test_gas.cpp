@@ -75,6 +75,32 @@ int main() {
         check("fundamental frequency", nz / (last - first), c / (4 * (L + 0.6133 * D / 2)), 1.5, "Hz");
     }
 
+    std::printf("Sound dying away in a closed pipe (Kirchhoff's wall loss)\n");
+    for (int mode : {1, 4}) {
+        const double L = 1.0, D = 0.066, c = std::sqrt(1.4 * kRgas * 300), w = kPi * mode * c / L;
+        double rate[2];
+        for (int on = 0; on < 2; ++on) {        // the grid damps a little by itself: what counts is the difference
+            auto n = std::make_unique<GasNet>();
+            n->wallLoss = float(on);
+            n->addPipe(tube(L, D, 0.01));
+            n->finalize(101325.0f);
+            const Pipe& q = n->pipes[0];
+            const auto shape = [&](int k) { return std::cos(kPi * mode * (k + 0.5) / q.n); };
+            for (int k = 0; k < q.n; ++k) n->E[q.o + k] += float(300 * shape(k) / 0.4);
+            const float dt = 1.0f / 96000; const int M = int(0.02 * 96000);
+            double a[2]{};
+            for (int s = 0; s < 6 * M; ++s) {
+                n->primitives(); n->predict(dt); n->fluxes(); n->setWall(n->left(0)); n->setWall(n->right(0));
+                double p = 0; for (int k = 0; k < q.n; ++k) p += (n->p[q.o + k] - 101325.0) * shape(k);
+                if (s / M == 1) a[0] += p * p; else if (s / M == 5) a[1] += p * p;
+                n->update(dt);
+            }
+            rate[on] = 0.5 * std::log(a[0] / a[1]) / 0.08;
+        }
+        const double nu = 1.57e-5, want = std::sqrt(nu * w / 2) / (0.5 * D) * (1 + 0.4 / std::sqrt(0.71));
+        check(mode == 1 ? "decay rate at 174 Hz" : "decay rate at 694 Hz", rate[1] - rate[0], want, 0.1 * want, "1/s");
+    }
+
     std::printf("Conservation in a closed, tapered, merging network\n");
     {
         auto n = std::make_unique<GasNet>();

@@ -27,6 +27,7 @@ public:
         v10::Controls ctl;
         double timeScale = 1;          // 1 = real time, 0 = paused
         double volume = 0.7;
+        bool leveler = true;           // off: one fixed gain, so that every change in loudness is the engine's own
         double room = 0.35;
         v10::Listener ear;
         double cyclic = 0.055, octane = 100;

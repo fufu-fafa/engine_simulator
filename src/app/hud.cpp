@@ -169,6 +169,8 @@ static void controls(HudState& h, SimThread& sim, const Snapshot& s, ImVec2 scr)
 
     heading("Sound");
     slider("Volume", &h.sim.volume, 0, 1, "%.2f", 0.7);
+    toggle("Volume leveler", &h.sim.leveler);
+    if (!h.sim.leveler) note("Off: the gain stays fixed, as if you stood there. Idling is far quieter than a full pull, and only the very loudest moments are held back.");
     slider("Room echo", &h.sim.room, 0, 1, "%.2f", 0.35);
     double sh = h.view.shake; if (slider("Mount movement", &sh, 0, 30, "%.0f\xC3\x97", 1)) h.view.shake = float(sh);
     heading("Solver");

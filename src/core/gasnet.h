@@ -90,6 +90,7 @@ public:
 
     void addSource(int cell, float m, float e, float m1, float m2) { sM[cell] += m; sE[cell] += e; sY1[cell] += m1; sY2[cell] += m2; }
     void setGamma(int pipe, float g);
+    void setWallLoss(int pipe);            // follows the temperature and density of the gas
     float T(int i) const { return p[i] / (kRgas * rho[i]); }
     float cs(int i) const { return c[i]; }
 
@@ -104,6 +105,11 @@ public:
     alignas(64) float g[kMax]{}, gm1[kMax]{}, gi[kMax]{}, idx[kMax]{}, vol[kMax]{}, aL[kMax]{}, aR[kMax]{}, ga[kMax]{};
     alignas(64) float fr[kMax]{}, lin[kMax]{}, ht[kMax]{}, Tw[kMax]{}, qw[kMax]{}, burn[kMax]{};
     alignas(64) float ivol[kMax]{};     // 1/volume for real cells, 0 for ghosts
+    // Sound rubs off on the thin layer of gas that sticks to the wall, the more the faster it swings (Kirchhoff). The
+    // loss follows the half derivative of the velocity, made up of its differences from three running means; a steady
+    // flow equals its means and is left to the ordinary friction.
+    float wallLoss = 1.0f;              // 1 = a smooth pipe, 0 = none
+    alignas(64) float vis[kMax]{}, lag1[kMax]{}, lag2[kMax]{}, lag3[kMax]{};
     alignas(64) float ir[kMax]{};       // 1/rho
     alignas(64) float c[kMax]{};        // speed of sound
 

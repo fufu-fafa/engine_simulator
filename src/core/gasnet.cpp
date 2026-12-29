@@ -60,6 +60,7 @@ void GasNet::finalize(float pInit) {
         ghosts_.push_back({a - 1, a, r[a], 0, p[a], 0, 0});
         ghosts_.push_back({b + 1, b, r[b], 0, p[b], 0, 0});
     }
+    for (size_t k = 0; k < pipes.size(); ++k) setWallLoss(int(k));
 }
 
 void GasNet::resample(const GasNet& o) {
@@ -70,14 +71,15 @@ void GasNet::resample(const GasNet& o) {
             g[d] = o.g[a.o]; gm1[d] = o.gm1[a.o]; gi[d] = o.gi[a.o];
             // Averages over the overlap, so that mass, momentum and energy per unit length are kept
             const float x0 = float(i) * float(a.n) / float(b.n), x1 = float(i + 1) * float(a.n) / float(b.n);
-            float w = 0, q[6]{};
-            const float* src[6] = {o.rho, o.mom, o.E, o.ry1, o.ry2, o.Tw};
+            constexpr int kF = 9;
+            float w = 0, q[kF]{};
+            const float* src[kF] = {o.rho, o.mom, o.E, o.ry1, o.ry2, o.Tw, o.lag1, o.lag2, o.lag3};
             for (int j = int(x0); j < a.n && float(j) < x1; ++j) {
                 const float f = std::min(x1, float(j + 1)) - std::max(x0, float(j));
                 if (f <= 0) continue;
                 // Cells are sloped (monotonised central), or a finer grid would inherit a staircase and hiss
                 const int c0 = a.o + j; const float at = 0.5f * (std::min(x1, float(j + 1)) + std::max(x0, float(j))) - (float(j) + 0.5f);
-                for (int z = 0; z < 6; ++z) {
+                for (int z = 0; z < kF; ++z) {
                     float slope = 0;
                     if (j > 0 && j + 1 < a.n) {
                         const float l = src[z][c0] - src[z][c0 - 1], r = src[z][c0 + 1] - src[z][c0];
@@ -89,16 +91,18 @@ void GasNet::resample(const GasNet& o) {
             }
             const float v = 1.0f / w;
             rho[d] = q[0] * v; mom[d] = q[1] * v; E[d] = q[2] * v; ry1[d] = q[3] * v; ry2[d] = q[4] * v; Tw[d] = q[5] * v;
+            lag1[d] = q[6] * v; lag2[d] = q[7] * v; lag3[d] = q[8] * v;
         }
     }
     for (size_t k = 0; k < ghosts_.size() && k < o.ghosts_.size(); ++k) { Ghost& n = ghosts_[k]; const Ghost& m = o.ghosts_[k]; n.r = m.r; n.u = m.u; n.p = m.p; n.y1 = m.y1; n.y2 = m.y2; }
     primitives();
+    for (size_t k = 0; k < pipes.size(); ++k) setWallLoss(int(k));
 }
 
 void GasNet::fill(int k, float p0, float T0) {
     const Pipe& q = pipes[size_t(k)];
     const float d = p0 / (kRgas * T0);
-    for (int i = q.o; i < q.o + q.n; ++i) { rho[i] = d; E[i] = p0 * gi[i]; mom[i] = ry1[i] = ry2[i] = 0; }
+    for (int i = q.o; i < q.o + q.n; ++i) { rho[i] = d; E[i] = p0 * gi[i]; mom[i] = ry1[i] = ry2[i] = lag1[i] = lag2[i] = lag3[i] = 0; }
     for (int s = 0; s < 2; ++s) { Ghost& h = ghosts_[size_t(2 * k + s)]; h.r = d; h.p = p0; h.u = h.y1 = h.y2 = 0; }
 }
 
@@ -202,6 +206,14 @@ void GasNet::update(float dt) {
         ry1[i] += k * (f1_[i] * l - f1_[i + 1] * q + sY1[i]);
         ry2[i] += k * (f2_[i] * l - f2_[i + 1] * q + sY2[i]);
         sM[i] = sY1[i] = sY2[i] = 0.0f;
+    }
+    // sqrt(d/dt) as a sum of three high-passes, within 3 % from 50 Hz to 4 kHz
+    constexpr float b1 = 180.2f, b2 = 1867.0f, b3 = 15454.0f, a1 = 15.70f, a2 = 28.44f, a3 = 91.21f;
+    const float c1 = 1.0f - std::exp(-b1 * dt), c2 = 1.0f - std::exp(-b2 * dt), c3 = 1.0f - std::exp(-b3 * dt);
+    VLOOP for (int i = 1; i < N; ++i) {
+        const float e1 = u[i] - lag1[i], e2 = u[i] - lag2[i], e3 = u[i] - lag3[i];
+        mom[i] -= dt * r[i] * vis[i] * (a1 * e1 + a2 * e2 + a3 * e3);
+        lag1[i] += c1 * e1; lag2[i] += c2 * e2; lag3[i] += c3 * e3;
     }
     VLOOP for (int i = 1; i < N; ++i) {
         const float k = dt * ivol[i], l = aL[i], q = aR[i];
@@ -493,6 +505,14 @@ void GasNet::connectCells(int a, int b, float area, float loss, float len, float
     const float ca = g[a] / gm1[a] * kRgas, cb = g[b] / gm1[b] * kRgas;
     addSource(a, -md, -md * ca * T0, -md * y1[s], -md * y2[s]);
     addSource(b, md, md * cb * T0, md * y1[s], md * y2[s]);
+}
+
+void GasNet::setWallLoss(int k) {
+    const Pipe& q = pipes[size_t(k)];
+    for (int i = q.o; i < q.o + q.n; ++i) {
+        const float mu = 1.82e-5f * std::pow(T(i) / 293.0f, 0.69f), R = 0.5f * float(areaDia(vol[i] / q.dx));
+        vis[i] = wallLoss * 1.42f * 2.0f * std::sqrt(mu / rho[i]) / R;       // 1.42: heat conduction adds to viscosity
+    }
 }
 
 void GasNet::setGamma(int k, float gn) {

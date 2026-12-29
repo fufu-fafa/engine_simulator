@@ -59,8 +59,11 @@ private:
 };
 
 // Maps sound pressure to digital full scale the way a sound engineer rides the fader: 60 dB of level range is
-// squeezed into about 30, slowly enough that throttle blips keep their punch.
+// squeezed into about 30. It gives way within 30 ms and recovers in 0.2 s: any slower, and whatever follows a loud pull
+// swells up by itself. Switched off, the gain stays put, and only what is louder than the loudest is held back.
 struct LoudnessRider {
+    bool level = true;
+    double loudest = 97;       // dB SPL that the fixed gain has room for: a full pull heard from beside the engine
     double env = 1e-3;
     float gain = 0;
     void process(float& l, float& r, double rate, double volume);

@@ -34,7 +34,7 @@ Things worth trying:
 
 | System | Model |
 | --- | --- |
-| Gas flow | One-dimensional compressible flow (Euler equations, MUSCL-Hancock with HLLC fluxes) in 54 pipes and chambers (772 cells), 48,000 steps a second, with friction, heat transfer, choked valves and radiating pipe ends |
+| Gas flow | One-dimensional compressible flow (Euler equations, MUSCL-Hancock with HLLC fluxes) in 54 pipes and chambers (772 cells), 48,000 steps a second, with friction, heat transfer, sound lost to the pipe walls, choked valves and radiating pipe ends |
 | Cylinders | First-law energy balance with temperature-dependent gas properties and dissociation, turbulent flame front, knock (Livengood-Wu), Woschni heat loss, blow-by, cycle-to-cycle variation |
 | Mechanics | Exact crank-slider motion, eight-mass torsional crankshaft, valves on springs that can float, friction from oil viscosity, engine rocking on its mounts |
 | Fuel and control | Port injection with wall film, lambda and combustion-phasing feedback, knock control, dual variable cam timing, idle control, limiter, intake and muffler flaps |
@@ -49,7 +49,7 @@ Things worth trying:
 | | Published | Simulated |
 | --- | --- | --- |
 | Peak torque | 480 N m at 6,800 rpm | 478 N m near 6,500 rpm (475 at 6,800) |
-| Power at 8,700 rpm | 412 kW | 410 kW |
+| Power at 8,700 rpm | 412 kW | 408 kW |
 | At least 90 % of peak torque | 3,700 to 9,000 rpm | 3,700 to 9,000 rpm |
 | Idle to 9,000 rpm | 0.6 s | 0.55 s |
 | 0 to 100 km/h | 3.7 s | 3.8 s |
@@ -70,11 +70,11 @@ what the gas dynamics make of it, at steady full load:
 
 | | Stock | Straight pipes |
 | --- | --- | --- |
-| Torque at 6,000 rpm | 458 N m | 494 N m |
-| Power at 9,000 rpm | 412 kW | 425 kW |
-| Loudest behind the tailpipes, 2 m away | 101 dB | 133 dB |
+| Torque at 6,000 rpm | 462 N m | 496 N m |
+| Power at 9,000 rpm | 410 kW | 423 kW |
+| Loudest behind the tailpipes, 2 m away | 100 dB | 132 dB |
 
-Around 3,000 and 4,750 rpm there is nothing to gain. The engine management keeps its stock cam timing and
+Around 3,000 and 4,750 rpm there is next to nothing to gain. The engine management keeps its stock cam timing and
 the car its weight.
 
 ### The sound
@@ -85,14 +85,20 @@ real LFA:
 
 | | Real car | Behind the tailpipes | Beside the engine |
 | --- | --- | --- | --- |
-| 3,000 to 4,500 rpm | 91 % | 91 % | 87 % |
-| 4,500 to 6,000 rpm | 81 % | 88 % | 81 % |
-| 6,000 to 7,500 rpm | 92 % | 97 % | 82 % |
-| 7,500 to 9,000 rpm | 95 % | 99 % | 92 % |
+| 3,000 to 4,500 rpm | 91 % | 89 % | 88 % |
+| 4,500 to 6,000 rpm | 81 % | 93 % | 88 % |
+| 6,000 to 7,500 rpm | 92 % | 96 % | 78 % |
+| 7,500 to 9,000 rpm | 95 % | 99 % | 95 % |
 
 The sizes of the silencers and air cleaners, the strength of the block's noise and the differences between cylinders were
 fitted to that recording, so this is a match and not a prediction. Where its microphone was, and whether the car's
 exhaust was standard, is not known.
+
+A leveler squeezes the engine's range, some 25 dB from idle to full load and far more with straight pipes, into what
+speakers can play. *Volume leveler* under *Sound* switches it off.
+
+Coasting down in gear, straight pipes swell and fade as the revs fall: the pulses pass through the resonances of the open
+pipe, which lie higher the hotter its gas is.
 
 Known simplifications: gas flow is one-dimensional, so there is no swirl or tumble field; each cylinder has two gas
 zones, not a resolved flame; metal temperatures are lumped except along the exhaust; the castings are
