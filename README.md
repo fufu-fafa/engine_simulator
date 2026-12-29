@@ -26,7 +26,8 @@ Things worth trying:
   volume.
 - *Sweep* runs a full-load dyno pull and draws it against the published figures, with the metal at its steady
   temperature for every speed.
-- *Road*: hold the brake, open the throttle, release the brake for a launch.
+- *Road*: hold the brake, open the throttle, release the brake for a launch. The *Clutch* slider follows the gearbox; drag
+  it to press the pedal yourself. With *Automatic shifting* off the clutch is yours alone, and the engine can stall.
 - *Build*: change the bore or the bank angle and generate a different engine.
 - *Cool to ambient*, then start it cold.
 

@@ -42,6 +42,33 @@ int main() {
         {"straight pipes, cold start at -20 C", [&](Engine& e) { e.ctl.Tamb = 253.15; e.reset(false); e.ctl.ignition = true; }, [](Engine& e, double t) { e.ctl.starter = t < 4 && e.rpm() < 560; }, 7.0, [](Engine& e, double, int, int) { return need(e.rpm() > 900, "did not keep running", e.rpm()); }, open},
         {"light solver, straight pipes", [&](Engine& e) { at(e, 8700, LoadMode::DynoHold); e.ctl.pedal = 1; }, nullptr, 1.5, nullptr, open},
         {"light solver, full power", [&](Engine& e) { at(e, 8700, LoadMode::DynoHold); e.ctl.pedal = 1; }, nullptr, 1.5, nullptr},
+        {"clutch pressed at speed: revs free, then drives again", [&](Engine& e) { at(e, 4000, LoadMode::Road); e.ctl.autoShift = false; e.ctl.pedal = 0.6; e.car.gear = e.car.target = 3; e.car.clutch = 1; e.car.wheel = 4000 * kRpm / e.car.ratio(e.spec); e.car.v = e.car.wheel * e.spec.tyreRadius; },
+         [](Engine& e, double t) { e.ctl.clutch = t > 0.5 && t < 1.5 ? 1 : 0; if (t > 1.4 && t < 1.5 && (e.rpm() < 8500 || e.car.accel > 0 || e.car.clutch > 0.01)) e.ctl.limiter = 1; }, 2.5,
+         [](Engine& e, double, int, int) { const double lag = e.car.wheel * e.car.ratio(e.spec) / kRpm - e.rpm(); return e.ctl.limiter > 0 ? std::string("did not disconnect the engine") : need(e.car.accel > 0.5 && std::fabs(lag) < 60, "did not take up the drive again", lag); }},
+        {"clutch dabbed in automatic: the gear stays", [&](Engine& e) { at(e, 6000, LoadMode::Road); e.ctl.pedal = 1; e.car.gear = e.car.target = 3; e.car.clutch = 1; e.car.wheel = 6000 * kRpm / e.car.ratio(e.spec); e.car.v = e.car.wheel * e.spec.tyreRadius; },
+         [](Engine& e, double t) { e.ctl.clutch = t > 0.2 && t < 0.8 ? 1 : 0; }, 1.6, [](Engine& e, double top, int, int) { return need(e.car.gear == 3 && top > 9000 && e.rpm() < 8500, "changed gear on the free revs", e.car.gear); }},
+        {"clutch held at a standstill in first, then let go", [&](Engine& e) { at(e, 950, LoadMode::Road); e.ctl.autoShift = false; e.ctl.clutch = 1; e.ctl.pedal = 0.3; e.car.request(1); },
+         [](Engine& e, double t) { if (t > 1.4 && t < 1.5 && (e.car.v > 0.05 || e.rpm() < 3000)) e.ctl.limiter = 1; if (t > 1.5) e.ctl.clutch = std::max(0.0, 1 - (t - 1.5) / 0.5); }, 4.0,
+         [](Engine& e, double, int, int) { return e.ctl.limiter > 0 ? std::string("crept or bogged with the clutch pressed") : need(e.car.v > 5 && e.rpm() > 700, "did not pull away", e.car.v); }},
+        {"automatic: dabs of throttle from rest never stall it", [&](Engine& e) { at(e, 1000, LoadMode::Road); },
+         [](Engine& e, double t) { const double u = std::fmod(t, 1.0), p[] = {0.03, 0.1, 0.25, 0.5}; e.ctl.pedal = t > 1 && u < 0.15 ? p[int(t) % 4] : 0; e.ctl.brake = u > 0.5 ? 0.6 : 0; if (t > 0.5 && e.rpm() < 500) e.ctl.limiter = 1; }, 6.0,
+         [](Engine& e, double, int, int) { return e.ctl.limiter > 0 ? std::string("stalled") : need(e.rpm() > 800 && e.car.gear > 0, "did not keep idling", e.rpm()); }},
+        {"manual: clutch dropped at idle stalls, then restarts", [&](Engine& e) { at(e, 1000, LoadMode::Road); e.ctl.autoShift = false; e.ctl.manualClutch = true; e.ctl.clutch = 1; e.car.request(1); },
+         [](Engine& e, double t) { e.ctl.clutch = t > 1 && t < 2 ? 0 : 1; if (t > 1.9 && t < 2 && std::fabs(e.rpm()) > 50) e.ctl.limiter = 1; e.ctl.starter = t > 2.5 && t < 6 && e.rpm() < 560; }, 5.5,
+         [](Engine& e, double, int, int) { return e.ctl.limiter > 0 ? std::string("did not stall") : need(e.rpm() > 800 && e.car.v < 0.1, "did not restart at a standstill", e.rpm()); }},
+        {"manual: throttle and a careful clutch pull away", [&](Engine& e) { at(e, 1000, LoadMode::Road); e.ctl.autoShift = false; e.ctl.manualClutch = true; e.ctl.clutch = 1; e.car.request(1); },
+         [](Engine& e, double t) { e.ctl.pedal = t > 0.4 ? 0.3 : 0; e.ctl.clutch = clampv(1 - (t - 0.8) / 1.5, 0.0, 1.0); }, 4.0, [](Engine& e, double, int, int) { return need(e.car.v > 7 && e.rpm() > 1500 && e.car.clutch > 0.99, "did not pull away", e.car.v); }},
+        {"manual: creeping off without throttle, no surge", [&](Engine& e) { at(e, 1000, LoadMode::Road); e.ctl.autoShift = false; e.ctl.manualClutch = true; e.ctl.clutch = 1; e.car.request(1); },
+         [](Engine& e, double t) {      // a clutch movement recorded from a user, in first gear
+             static const double T[] = {0, 5.0, 5.1, 5.3, 5.5, 6.1, 6.2, 6.35, 99}, C[] = {1, 1, 0.96, 0.95, 0.93, 0.92, 0.12, 0, 0};
+             int i = 0; while (i < 7 && t >= T[i + 1]) ++i;
+             e.ctl.clutch = lerpv(C[i], C[i + 1], (t - T[i]) / (T[i + 1] - T[i]));
+             if (t > 5 && (e.rpm() > 1400 || e.ecu.fuelCut)) e.ctl.limiter = 1;
+         }, 12.0, [](Engine& e, double, int, int) { return e.ctl.limiter > 0 ? std::string("the revs ran away") : need(std::fabs(e.rpm() - e.spec.idleRpm) < 60 && e.car.v > 2, "should creep at idle speed", e.rpm()); }},
+        {"manual: stopping in gear without the clutch stalls", [&](Engine& e) { at(e, 2500, LoadMode::Road); e.ctl.autoShift = false; e.ctl.manualClutch = true; e.ctl.brake = 0.5; e.car.gear = e.car.target = 3; e.car.clutch = 1; e.car.wheel = 2500 * kRpm / e.car.ratio(e.spec); e.car.v = e.car.wheel * e.spec.tyreRadius; },
+         nullptr, 3.5, [](Engine& e, double, int, int) { return need(std::fabs(e.rpm()) < 50 && e.car.v < 0.05, "should have stalled", e.rpm()); }},
+        {"half a clutch slips under full load", [&](Engine& e) { at(e, 5000, LoadMode::Road); e.ctl.autoShift = false; e.ctl.pedal = 1; e.ctl.clutch = 0.6; e.car.gear = e.car.target = 4; e.car.clutch = 1; e.car.wheel = 5000 * kRpm / e.car.ratio(e.spec); e.car.v = e.car.wheel * e.spec.tyreRadius; }, nullptr, 1.0,
+         [](Engine& e, double, int, int) { return need(e.rpm() - e.car.wheel * e.car.ratio(e.spec) / kRpm > 500 && e.car.clutchTorque > 200, "should slip and still pull", e.car.clutchTorque); }},
         {"stalled in gear, then restarted", [&](Engine& e) { at(e, 900, LoadMode::DynoHold); e.ctl.dynoRpm = 200; }, [](Engine& e, double t) { if (t > 1.0) { e.ctl.mode = LoadMode::Neutral; e.ctl.starter = e.rpm() < 560 && t < 5; } }, 5.5, [](Engine& e, double, int, int) { return need(e.rpm() > 700, "did not restart", e.rpm()); }},
     };
     std::vector<std::string> out(cs.size());

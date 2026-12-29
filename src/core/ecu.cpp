@@ -74,7 +74,8 @@ void Ecu::step(Engine& e, double dt) {
     running = u.ignition && rpm > 520;
     cranking = u.starter && rpm < 520 ? 1 : 0;
     crankTime = cranking ? crankTime + dt : 0.0;
-    sinceStart = running ? sinceStart + dt : 0.0;
+    if (running) sinceStart += dt;
+    else if (rpm < 250 || cranking || !u.ignition) sinceStart = 0.0;       // an engine that is lugged down and recovers was not started anew
 
     // --- Limiter and overrun fuel cut ----------------------------------------------------------
     const double lim = u.limiter > 0 ? u.limiter : s.fuelCut;
@@ -96,14 +97,20 @@ void Ecu::step(Engine& e, double dt) {
     idleTarget = s.idleRpm + 620.0 * cold + 350.0 * std::exp(-sinceStart / 1.5) * (sinceStart > 0 ? 1 : 0);
     const double err = idleTarget - rpm;
     const bool idling = closed && running && rpm < idleTarget + 900 && !overrun;
-    const bool settled = idling && std::fabs(trend) < (err > -260.0 ? 900.0 : 200.0);     // a steady high idle must come down too
+    // Once the clutch bites, the wheels have a say in the revs, and only what holds steady is worth learning from.
+    const bool dragged = u.mode == LoadMode::Road && e.car.gear > 0 && e.car.clutch > 0.02;
+    const bool settled = idling && std::fabs(trend) < (dragged ? 40.0 : err > -260.0 ? 900.0 : 200.0);     // a steady high idle must come down too
     // Integral action sets the air; a term on acceleration damps the lag between air and torque.
     // Revs already on their way down need no less air: learned away here, it is missing when they arrive.
     const bool falling = err < 0 && trend < -200.0;
     if (settled && !falling) idleTrim = clampv(idleTrim + 9.0e-5 * clampv(err, -250.0, 250.0) * dt, 0.001, 0.16);
+    // Air against the drag of the clutch is lent, not learned: it goes back as soon as the revs are up again, or the
+    // engine would drive the car on by itself.
+    if (dragged && running) idleLoan = clampv(idleLoan + (err > 0 ? 9.0e-5 : 3.0e-4) * clampv(err, -250.0, 250.0) * dt, 0.0, 0.05);
+    else idleLoan = lag(idleLoan, 0.0, dt, 0.10);
     // Thick oil needs air of its own: feed-forward from the viscosity on the cylinder walls.
     const double thick = 0.052 * std::min(1.0, std::sqrt(ThermalSystem::oilViscosity(e.thermal.liner[4]) / 2.4)) - 0.004;
-    const double idleOpen = clampv(std::max(0.0, thick) + idleTrim + 2.6e-5 * clampv(err, -110.0, 700.0) - 3.0e-6 * clampv(rpmRate, -2000.0, 2000.0), 0.0, 0.25);
+    const double idleOpen = clampv(std::max(0.0, thick) + idleTrim + idleLoan + 2.6e-5 * clampv(err, -110.0, 700.0) - 3.0e-6 * clampv(rpmRate, -2000.0, 2000.0), 0.0, 0.25);
     const double pedal = clampv(u.pedal, 0.0, 1.0);
     double cmd = cranking || (sinceStart < 0.12 && running) ? 0.055 + 0.05 * cold : idleOpen;
     cmd = std::max(cmd, idleOpen + (1.0 - idleOpen) * std::pow(pedal, 1.75));

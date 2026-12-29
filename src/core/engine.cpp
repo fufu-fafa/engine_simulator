@@ -205,6 +205,7 @@ void Engine::reset(bool warm) {
         cyl[i].exV.y = cyl[i].exCam;
     }
     car = Vehicle();
+    clutchFoot_ = 0;
     mount = MountMotion();
     dyno.clear();
     time = 0; slowCount_ = 0; dynoI_ = 0; accAngle_ = accTime_ = 0;
@@ -608,8 +609,10 @@ void Engine::slowStep(double h) {
 
     ecu.torqueCut = 1.0;
     if (ctl.mode == LoadMode::Road) {
-        car.brake = ctl.brake;
-        if (ctl.autoShift && !car.shifting()) {
+        car.brake = ctl.brake; car.clutchPedal = clampv(ctl.clutch, 0.0, 1.0); car.manualClutch = ctl.manualClutch;
+        // The revs of an engine that the driver has disconnected say nothing about the gear: wait until the clutch has gripped
+        clutchFoot_ = ctl.clutch >= 0.05 ? 0.4 : clutchFoot_ - h;
+        if (ctl.autoShift && !car.shifting() && clutchFoot_ <= 0) {
             const double up = lerpv(2700.0, 0.992 * spec.redline, std::pow(ctl.pedal, 1.3)), dn = lerpv(1500.0, 5200.0, ctl.pedal * ctl.pedal);
             if (car.gear == 0 && ctl.pedal > 0.01 && ecu.running) car.request(1);
             else if (car.gear > 0 && car.gear < 6 && rpm() > up && car.slip < 0.2) car.request(car.gear + 1);

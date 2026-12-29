@@ -12,6 +12,8 @@ struct Vehicle {
     int target = 0;
     double shiftT = 1e9;                // time since the shift began
     double clutch = 0;                  // 0 open .. 1 closed
+    double clutchPedal = 0;             // the driver's own foot, 0 off .. 1 pressed: opens the clutch further than the gearbox does
+    bool manualClutch = false;          // the gearbox works the clutch for a gear change only: pulling away is up to the driver, and so is stalling
     double slip = 0, accel = 0;
     double brake = 0;                   // 0..1
     double clutchTorque = 0;
@@ -34,17 +36,18 @@ struct Vehicle {
         const double i = ratio(s), wg = wheel * i;
         // Clutch: opens for a shift, otherwise closes with engine speed so the car can pull away.
         double want = gear == 0 ? 0.0 : 1.0;
-        if (shifting()) want = shiftT < 0.30 * kShift ? 0.0 : clampv((shiftT / kShift - 0.50) / 0.5, 0.0, 1.0);
-        else if (gear > 0 && wg < 1500 * kRpm) {
+        if (gear > 0 && wg < 1500 * kRpm && !manualClutch) {
             const double bite = 1150 + 2700 * pedal;                      // slip the clutch around this speed
             want = clampv((engineW / kRpm - 0.72 * bite) / (0.40 * bite), 0.0, 1.0);
             if (pedal < 0.02 && wg < 1050 * kRpm) want = 0.0;
         }
-        staged = gear == 1 && brake > 0.4 && pedal > 0.4 && v < 1.0;         // brake and throttle together: hold at launch speed
+        if (shifting()) want = std::min(want, shiftT < 0.30 * kShift ? 0.0 : clampv((shiftT / kShift - 0.50) / 0.5, 0.0, 1.0));
+        staged = !manualClutch && gear == 1 && brake > 0.4 && pedal > 0.4 && v < 1.0;         // brake and throttle together: hold at launch speed
         if (staged) want = 0.0;
+        want = std::min(want, 1.0 - clutchPedal);
         clutch = lag(clutch, want, dt, 0.018);
         const bool was2 = launching;
-        launching = staged || (gear == 1 && !shifting() && wg < 0.93 * engineW && wg < 4200 * kRpm && pedal > 0.4);
+        launching = staged || (!manualClutch && gear == 1 && !shifting() && wg < 0.93 * engineW && wg < 4200 * kRpm && pedal > 0.4 && clutchPedal < 0.5);
         if (was2 && !launching) traction = std::max(traction, 0.80);
         const double cap = 680.0 * clutch * (launching ? traction : 1.0);
         clutchTorque = clampv(220.0 * (engineW - wg), -cap, cap);

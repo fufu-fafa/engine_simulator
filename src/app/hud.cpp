@@ -102,6 +102,7 @@ static void cluster(HudState& h, SimThread& sim, const Snapshot& s, ImVec2 scr) 
     for (const auto& c : s.cyl) { knocks += c.last.knock; floats += c.floating; mis += run && on && !s.ecu.fuelCut && c.last.misfire; }
     if (run && knocks) warn.push_back({1, strf("Knock in %d cylinder%s", knocks, knocks > 1 ? "s" : "")});
     if (floats) warn.push_back({2, "Valve float"});
+    if (on && !run && !sim.cranking() && h.load == 3 && !h.sim.ctl.autoShift && s.car.gear > 0) warn.push_back({1, h.sim.ctl.clutch > 0.9 ? "Stalled: start it again" : "Stalled: press the clutch, then start"});
     h.misfireFor = mis ? h.misfireFor + ImGui::GetIO().DeltaTime * float(std::min(1.0, h.slow)) : 0;      // the weak cycles after a fuel cut are no fault
     if (h.misfireFor > 0.4f) warn.push_back({1, strf("Misfire in %d cylinder%s", mis, mis > 1 ? "s" : "")});
     if (run && s.afterfire > 45000) warn.push_back({1, "Fuel burning in the exhaust"});
@@ -136,10 +137,16 @@ static void controls(HudState& h, SimThread& sim, const Snapshot& s, ImVec2 scr)
     if (h.load == 3) {
         row("Speed", "%.0f km/h", s.car.v * 3.6); row("Acceleration", "%.2f g", s.car.accel / 9.81); row("Rear wheel slip", "%.1f %%", 100 * s.car.slip);
         slider("Brake", &c.brake, 0, 1, "%.2f", 0);
-        toggle("Automatic shifting", &c.autoShift);
+        // Shows the pedal where the gearbox has it. Out of gear there is nothing to disconnect, so it is up unless pressed.
+        double foot = s.car.gear > 0 || s.car.shifting() ? 1 - s.car.clutch : c.clutch;
+        if (slider("Clutch", &foot, 0, 1, "%.2f", 0)) c.clutch = foot;
+        else if (c.autoShift) c.clutch = 0;                // let go of, it goes back to following the gearbox
+        note(c.autoShift ? "Follows the automatic gearbox. Drag it to press the clutch yourself." : "Yours to work: let it in too fast, or stop in gear without it, and the engine stalls. It moves by itself only to change gear.");
+        // Taking over at a standstill in gear, the driver's foot is already on the pedal that the gearbox was holding down
+        if (toggle("Automatic shifting", &c.autoShift) && !c.autoShift) c.clutch = s.car.gear > 0 && !s.car.shifting() ? foot : 0;
         if (!c.autoShift) { if (button("Down", {halfW, 26})) sim.shift(s.car.gear - 1); ImGui::SameLine(); if (button("Up", {halfW, 26})) sim.shift(s.car.gear + 1); }
     }
-    c.mode = modes[h.load]; c.dynoRpm = h.dynoRpm;
+    c.mode = modes[h.load]; c.dynoRpm = h.dynoRpm; c.manualClutch = !c.autoShift;
 
     heading("Exhaust");
     int ex = h.sim.straightPipe; if (segmented("exhaust", {"Stock", "Straight pipe"}, &ex)) h.sim.straightPipe = ex == 1;

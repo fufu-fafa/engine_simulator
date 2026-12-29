@@ -13,7 +13,7 @@ enum class LoadMode { Neutral, DynoHold, DynoSweep, Road };
 
 struct Controls {
     bool ignition = false, starter = false;
-    double pedal = 0, brake = 0;
+    double pedal = 0, brake = 0, clutch = 0;      // clutch: 1 = pedal pressed
     LoadMode mode = LoadMode::Neutral;
     double dynoRpm = 3000;
     double sweepFrom = 1500, sweepTo = 9400, sweepRate = 500;    // rpm, rpm/s
@@ -28,6 +28,7 @@ struct Controls {
     double limiter = 0;               // rpm, 0 = spec
     double throttleHold = -1;         // plate opening forced by a calibration tool, -1 = off
     bool autoShift = true;
+    bool manualClutch = false;        // nobody but the driver keeps the engine from stalling
     bool cylOff[kCyl]{};              // individual ignition cut, for misfire experiments
 };
 
@@ -150,6 +151,7 @@ private:
     double valveFriction_ = 0;
     double lastP_[kCyl]{};
     double sweepSettle_ = 0;
+    double clutchFoot_ = 0;                              // s until the automatic may choose gears after the driver used the clutch
     struct TracePoint { double deg = 0; float p = 0, in = 0, ex = 0, torque = 0; } last_[kCyl];
     friend struct Ecu;
 };
