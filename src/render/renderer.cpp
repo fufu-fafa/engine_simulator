@@ -448,7 +448,7 @@ void Renderer::render(const Frame& f, GLuint target) {
     for (int k = 0; k < 3; ++k) {
         const Vec3 p = f.tip[k]; float c[4];
         for (int i = 0; i < 4; ++i) c[i] = clean.m[i] * p.x + clean.m[4 + i] * p.y + clean.m[8 + i] * p.z + clean.m[12 + i];
-        hz[k * 3] = c[0] / c[3] * 0.5f + 0.5f; hz[k * 3 + 1] = c[1] / c[3] * 0.5f + 0.5f; hz[k * 3 + 2] = c[3] > 0.05f ? 0.13f / (c[3] * std::tan(f.fov * 0.5f)) : 0.0f;
+        hz[k * 3] = c[0] / c[3] * 0.5f + 0.5f; hz[k * 3 + 1] = c[1] / c[3] * 0.5f + 0.5f; hz[k * 3 + 2] = k < f.tips && c[3] > 0.05f ? 0.13f / (c[3] * std::tan(f.fov * 0.5f)) : 0.0f;
     }
     glUniform3fv(final_.u("uHaze"), 3, hz);
     quad();

@@ -96,6 +96,9 @@ struct EngineSpec {
     double transferLen = 0.20, transferDia = 0.045;       // [E] two tubes between each pair of chambers
     double tipLen = 0.31, tipDia = 0.0650;                // [F] each of the three tailpipes
     double exhaustValveRpm = 3000.0; // [P] muffler bypass opens above this speed
+    // Straight-piped: catalysts and both silencers cut out, each bank's pipe running on, open, to an outlet of its own
+    bool straightPipe = false;
+    double openTailLen = 0.388;      // [E] from where the main silencer ended to the mouth of such a pipe
 
     // --- Cooling and oil (twin rear radiators with electric fans, dry sump are [P]) ---------
     double radWidth = 0.50, radHeight = 0.36, radDepth = 0.048;   // [E] each core
@@ -128,6 +131,7 @@ struct EngineSpec {
     double recipMass() const { return pistonMass + wristMass + rodSmallFrac * rodMass; }
     double rotMass() const { return (1.0 - rodSmallFrac) * rodMass; }
     double deckHeight() const { return crankR() + rodLength + compHeight; }
+    int outlets() const { return straightPipe ? kBanks : kTips; }
 };
 
 // Published reference points used for validation only; the model never reads them.

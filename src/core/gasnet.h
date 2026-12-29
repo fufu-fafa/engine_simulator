@@ -60,6 +60,7 @@ public:
     int addPipe(const PipeDef& d);
     void finalize(float pInit);
     void resample(const GasNet& o);        // takes over the gas of a network with the same pipes and other cells
+    void fill(int pipe, float p0, float T0);       // still air
 
     // --- one step: primitives -> predict -> fluxes -> (boundaries) -> update ---------------
     void primitives();

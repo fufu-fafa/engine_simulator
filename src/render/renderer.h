@@ -44,7 +44,7 @@ struct Frame {
     Vec3 clipN{1, 0, 0}; float clipD = 0, glass = 1;
     float fire[10][4]{}; float fireColor[3] = {1.0f, 0.62f, 0.30f};
     float bore[10][4]{}, boreDir[2][4]{};
-    Vec3 tip[3]; float haze = 0;
+    Vec3 tip[3]; int tips = 3; float haze = 0;
     std::vector<Instance> inst;
     std::vector<Draw> draws;
     std::vector<Flame> flames;

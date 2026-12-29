@@ -22,6 +22,8 @@ Things worth trying:
 
 - *Cross-section*, then drag *Speed* down to 1/200 and watch a cylinder fire.
 - *Exhaust* with *Pressure waves* at 1/100: the blue and red bands are real rarefaction and compression waves.
+- *Exhaust: Straight pipe*, in the left panel, cuts out the catalysts and both silencers while the engine runs. Mind the
+  volume.
 - *Sweep* runs a full-load dyno pull and draws it against the published figures, with the metal at its steady
   temperature for every speed.
 - *Road*: hold the brake, open the throttle, release the brake for a launch.
@@ -60,6 +62,20 @@ The launch control was developed with the published 0 to 100 km/h time in view, 
 
 The table is for metal at working temperature. In the first seconds of a run the pistons are cooler and the engine
 reads about 3 % higher.
+
+### Straight-piped
+
+With the straight pipes each bank breathes through one open 66 mm pipe. Nothing was fitted to a real car here; this is
+what the gas dynamics make of it, at steady full load:
+
+| | Stock | Straight pipes |
+| --- | --- | --- |
+| Torque at 6,000 rpm | 458 N m | 494 N m |
+| Power at 9,000 rpm | 412 kW | 425 kW |
+| Loudest behind the tailpipes, 2 m away | 101 dB | 133 dB |
+
+Around 3,000 and 4,750 rpm there is nothing to gain. The engine management keeps its stock cam timing and
+the car its weight.
 
 ### The sound
 

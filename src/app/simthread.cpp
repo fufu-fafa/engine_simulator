@@ -15,8 +15,11 @@ SimThread::SimThread(const EngineSpec& spec) : ready_(std::make_unique<Snapshot>
     fresh_ = true;
 }
 
-void SimThread::create(const EngineSpec& s, bool light) {
+void SimThread::create(const EngineSpec& build, bool light) {
+    EngineSpec s = build;
+    s.straightPipe = false;
     ref_ = Engine(s).net.pipes;
+    s.straightPipe = s0_.straightPipe;
     const double rate = light ? 32000.0 : 48000.0;
     eng_ = std::make_unique<Engine>(s, rate);
     ac_ = std::make_unique<Acoustics>(s, rate);
@@ -24,16 +27,22 @@ void SimThread::create(const EngineSpec& s, bool light) {
     phase_ = 0;
 }
 
-// Swaps solvers in mid-run. The new one carries on from the very same state: gas in every pipe, cylinders, valves,
-// crank angle, temperatures and the sound still in the air.
-void SimThread::setLight(bool on) {
-    const double rate = on ? 32000.0 : 48000.0;
-    auto e = std::make_unique<Engine>(eng_->spec, rate);
+// Swaps the solver or the exhaust in mid-run. The new one carries on from the very same state: gas in every pipe,
+// cylinders, valves, crank angle, temperatures and the sound still in the air.
+void SimThread::refit(bool light, bool straightPipe) {
+    const double rate = light ? 32000.0 : 48000.0;
+    EngineSpec s = eng_->spec;
+    if (straightPipe != s.straightPipe) {
+        s.straightPipe = straightPipe;
+        hush_ = 8;                                      // 40 ms, in which the gas and the leveler settle
+        eng_->dyno.clear(); eng_->sweepRpm = 0;         // a power curve belongs to one exhaust: a sweep under way starts again
+    }
+    auto e = std::make_unique<Engine>(s, rate);
     e->adopt(*eng_);
-    auto a = std::make_unique<Acoustics>(eng_->spec, rate);
+    auto a = std::make_unique<Acoustics>(s, rate);
     a->adopt(*ac_);
     eng_ = std::move(e); ac_ = std::move(a);
-    light_ = on;
+    light_ = light;
     phase_ = 0;
 }
 SimThread::~SimThread() { stop(); }
@@ -97,7 +106,8 @@ void SimThread::block() {
     const bool wantLight = s0_.solver == 2 || (s0_.solver == 0 && (light_ || starved_ > 5));
     { std::lock_guard<std::mutex> l(m_); s = set_; s0_ = s; cmds.swap(todo_); if (duck_ <= 0) for (auto& f : quiet_) cmds.push_back(std::move(f)); if (duck_ <= 0) quiet_.clear(); duckTo_ = quiet_.empty() ? 1 : 0; }
     for (auto& f : cmds) f();
-    if (wantLight != light_) { if (duck_ > 0) duckTo_ = 0; else { setLight(wantLight); starved_ = 0; } }
+    if (wantLight != light_ || s.straightPipe != eng_->spec.straightPipe) { if (duck_ > 0) duckTo_ = 0; else { refit(wantLight, s.straightPipe); starved_ = 0; } }
+    if (hush_ > 0) { --hush_; duckTo_ = 0; }
     Engine& e = *eng_;
     s.ctl.ignition = ignition_;
     if (cranking_) { crankT_ += kBlock / 48000.0 * s.timeScale; if (e.rpm() > 560 || crankT_ > 5.0) cranking_ = false; }

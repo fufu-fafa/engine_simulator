@@ -99,7 +99,7 @@ void Scene::particles(const Snapshot& s, float dt, gfx::Frame& f) {
         if (rng_.uni() * (cold * flow * 70 + 90 * steam) < 90 * steam) {
             p.kind = 1; p.p = Vec3{-0.47f, 0.37f, 0.345f}; p.v = {0.1f * rng_.bi(), 1.4f + 0.5f * rng_.uni(), 0.3f * rng_.bi()}; p.life = 1.4f; p.size = 0.03f;
         } else {
-            p.kind = 0; p.p = v3(lay_.tip[int(rng_.next() % 3u)]); const float v = 0.6f + 2.4f * flow; p.v = {-v, 0.05f * rng_.bi(), 0.10f * rng_.bi()}; p.life = 1.8f + rng_.uni(); p.size = 0.030f;
+            p.kind = 0; p.p = v3(lay_.tip[int(rng_.next() % uint32_t(s.spec.outlets()))]); const float v = 0.6f + 2.4f * flow; p.v = {-v, 0.05f * rng_.bi(), 0.10f * rng_.bi()}; p.life = 1.8f + rng_.uni(); p.size = 0.030f;
         }
         puffs_.push_back(p);
     }
@@ -118,7 +118,7 @@ void Scene::particles(const Snapshot& s, float dt, gfx::Frame& f) {
     flame_ += (float(s.tipFlame) * 1e-3f / 3 - flame_) * (1 - std::exp(-dt / 0.035f));
     if (flame_ > 4) {
         const float L = 0.022f * std::pow(flame_, 0.45f), k = clampf(flame_ / 60.0f, 0.15f, 1.0f), raw = clampf((float(s.tipFuel) - 0.013f) / 0.012f, 0, 1);
-        for (int q = 0; q < 3; ++q) {
+        for (int q = 0; q < s.spec.outlets(); ++q) {
             const float flick = 0.75f + 0.5f * rng_.uni();
             for (int j = 0; j < 10; ++j) {
                 const float t = (float(j) + rng_.uni()) / 10, wob = 0.010f * t;
@@ -193,7 +193,8 @@ void Scene::frame(const Snapshot& s, const ViewOptions& v, const Camera& cam, fl
     size_t base = 0;
     const bool inside = internalsVisible(v);
     for (const Part& p : asm_.parts) {
-        const bool visible = v.show[p.group] && (inside || !p.hidden);      // skip what closed castings hide anyway
+        const bool fitted = p.fit == Fit::Always || (p.fit == Fit::Straight) == s.spec.straightPipe;
+        const bool visible = fitted && v.show[p.group] && (inside || !p.hidden);      // skip what closed castings hide anyway
         gfx::Draw d;
         d.mesh = p.mesh; d.base = int(base); d.count = p.count; d.flags = p.flags | (visible ? 0u : uint32_t(gfx::kNoScene)); d.cap = p.cap;
         if (v.section && v.sectionAxis < 3 && p.group != gFloor && p.anim != Anim::Piston && p.anim != Anim::Rod && !(v.sectionAxis > 0 && p.anim == Anim::Crank)) {
@@ -242,7 +243,8 @@ void Scene::frame(const Snapshot& s, const ViewOptions& v, const Camera& cam, fl
         } else f.fire[i][3] = 0;
     }
     for (int b = 0; b < 2; ++b) { const Vec3 u = d_.bank(b).Y; f.boreDir[b][0] = u.x; f.boreDir[b][1] = u.y; f.boreDir[b][2] = u.z; f.boreDir[b][3] = float(s.thermal.headC[b][2]); }
-    for (int k = 0; k < 3; ++k) f.tip[k] = v3(lay_.tip[k]) + Vec3{-0.16f, 0.02f, 0};
+    f.tips = s.spec.outlets();
+    for (int k = 0; k < f.tips; ++k) f.tip[k] = v3(lay_.tip[k]) + Vec3{-0.16f, 0.02f, 0};
     f.haze = v.mode == 0 ? clampf((float(s.tipTemp) - 400) / 500, 0, 1) * clampf(float(s.metrics.airflow) / 0.15f, 0.05f, 1) : 0;
     switch (v.mode) {
         case 1: f.range[0] = 295; f.range[1] = v.section || v.xray ? 560.0f : 1100.0f; break;

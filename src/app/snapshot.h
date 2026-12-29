@@ -69,12 +69,12 @@ inline void capture(const v10::Engine& e, Snapshot& s, std::vector<float>& peak,
     }
     s.afterfire = fire;
     s.tipFlame = s.tipFuel = 0;
-    for (int t : e.iTip) {       // fuel that leaves hot enough to light in the open air, and what is already alight in the last pipes
-        const v10::Pipe& q = e.net.pipes[size_t(t)];
+    for (int k = 0; k < e.spec.outlets(); ++k) {       // fuel that leaves hot enough to light in the open air, and what is already alight in the last pipes
+        const v10::Pipe& q = e.net.pipes[size_t(e.iTip[k])];
         const int i = q.o + q.n - 1;
         const double out = std::max(0.0f, e.net.r[i] * e.net.u[i]) * e.net.aR[i] * e.net.y2[i] * v10::kLHV;
         s.tipFlame += out * v10::smooth01((e.net.T(i) - 960.0) / 90.0);
-        for (int k = q.o; k <= i; ++k) s.tipFlame += double(e.net.burn[k]) * e.net.vol[k];
+        for (int c = q.o; c <= i; ++c) s.tipFlame += double(e.net.burn[c]) * e.net.vol[c];
         s.tipFuel = std::max(s.tipFuel, double(e.net.y2[i]));
     }
     s.thermal = e.thermal; s.ecu = e.ecu; s.metrics = e.metrics; s.mount = e.mount; s.car = e.car;

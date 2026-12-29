@@ -61,7 +61,8 @@ class Engine {
 public:
     explicit Engine(const EngineSpec& s, double rate = 48000.0);
     void reset(bool warm);
-    void adopt(const Engine& o);         // carries on from an engine of the same specification that runs at another rate
+    // Carries on from an engine of the same specification that runs at another rate or breathes out through the other exhaust
+    void adopt(const Engine& o);
     void step();
     void run(double seconds) { for (long n = long(seconds / dt); n > 0; --n) step(); }
 
@@ -136,6 +137,7 @@ private:
     struct Coupling { int a, b; float area, loss, len; float m; };
     std::vector<Coupling> perf_, filter_, through_;      // sub muffler holes, air filters, holes inside the main silencer
     int across(int pipe, double x) const;                // cell of a transverse chamber, x metres right of its middle
+    std::vector<int> silencers_;                         // pipes and chambers that a straight-piped car does without
     float radTip_[kTips]{}, radSn_[2]{}, radSn2_[2]{}, tankMean_ = 101325.0f;
     double k_[kMass - 1]{}, c_[kMass - 1]{};
     int slowCount_ = 0;

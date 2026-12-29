@@ -1,5 +1,5 @@
 // Exhaust: routed equal-length manifolds, merge collectors, catalysts, twin pipes through the tunnel, sub muffler,
-// two-stage main muffler with its bypass flaps, three outlets.
+// two-stage main muffler with its bypass flaps, three outlets. And what replaces most of that on a straight-piped car.
 #include "assembly.h"
 #include "router.h"
 #include "../render/renderer.h"
@@ -156,7 +156,7 @@ void buildExhaust(BuildContext& c) {
         route(P, o);
         a.pipeBend = minimumBend(P[0].p); a.pipeLen = developedLength(P[0].p) + float(s.collectorLen);
     }
-    Mesh pipes, cats, bricks, hw;
+    Mesh pipes, cats, bricks, hw, silencerHw, open, openHw;      // hw: fittings that both exhausts share
     const float cs0 = float(s.catStart - s.collectorLen), cs1 = cs0 + float(s.catLen), rc = float(s.catDia) * 0.5f + kWall;
     const float ss = float(s.subStart - s.collectorLen), sl = float(s.subLen);
     Path pp[2];
@@ -195,8 +195,8 @@ void buildExhaust(BuildContext& c) {
         }
     }
     a.part("exhaust pipes", std::move(pipes), gExhaust, cut, cThin);
-    a.part("catalytic converters", std::move(cats), gExhaust, cut, cThin);
-    a.part("catalyst bricks", std::move(bricks), gExhaust, cut, cResin);
+    a.part("catalytic converters", std::move(cats), gExhaust, cut, cThin).fit = Fit::Stock;
+    a.part("catalyst bricks", std::move(bricks), gExhaust, cut, cResin).fit = Fit::Stock;
 
     // --- Shared sub muffler around both pipes ---
     {
@@ -212,8 +212,8 @@ void buildExhaust(BuildContext& c) {
         Mesh q = meshSdf(f, {0.0019f, 0.00012f, 28, 0.0009f, false});
         for (auto& v : q.v) v.u = dot(v.p - m0, ax);
         q.bind(kFieldGas, c.cells(e.iSub, 0, sl, 0, sl));
-        a.part("sub muffler", std::move(q), gExhaust, cut, cThin);
-        for (int b = 0; b < 2; ++b) for (float x : {ss, ss + sl}) hw.append(bead(rx, 0.0022f).paint(kTitanium), pp[b].frame(x));
+        a.part("sub muffler", std::move(q), gExhaust, cut, cThin).fit = Fit::Stock;
+        for (int b = 0; b < 2; ++b) for (float x : {ss, ss + sl}) silencerHw.append(bead(rx, 0.0022f).paint(kTitanium), pp[b].frame(x));
     }
 
     // --- Main muffler: titanium shell, two baffles, transfer tubes, bypass flaps ---
@@ -234,7 +234,7 @@ void buildExhaust(BuildContext& c) {
         Mesh q = meshSdf(f, {0.0022f, 0.00014f, 28, 0.0009f, false});
         for (auto& v : q.v) v.u = v.p.z + mz;
         q.bind(kFieldGas, c.cells(e.iMufR, 0, 2 * mz, 0, s.mufflerWidth));
-        a.part("main muffler", std::move(q), gExhaust, cut, cThin);
+        a.part("main muffler", std::move(q), gExhaust, cut, cThin).fit = Fit::Stock;
         Mesh inner;
         for (int k = -1; k < 2; k += 2) {
             // The exhaust pipe runs on through the front chamber, its wall full of holes, to the valve in the baffle
@@ -247,13 +247,13 @@ void buildExhaust(BuildContext& c) {
             Mesh fp = cylinder(0.0318f, 0.0016f, 36).paint(kSteel).transformed(translate(0, -0.0008f, 0)); fp.append(cylinder(0.0035f, 0.105f, 14).paint(kSteel), alignY({0, 0, 0.034f}, {0, 0, -1}));
             // Flap in the bypass tube; its shaft rises to an actuator on the roof
             Part& p = a.part("bypass flap", std::move(fp), gExhaust, 0);
-            p.anim = Anim::Flap; p.rest = Xform{{0, 0, float(k)}, {1, 0, 0}, {0, float(k), 0}, {mu.x + 0.026f, mu.y + 0.020f, float(k) * 0.115f}} * rotY(0);
+            p.fit = Fit::Stock; p.anim = Anim::Flap; p.rest = Xform{{0, 0, float(k)}, {1, 0, 0}, {0, float(k), 0}, {mu.x + 0.026f, mu.y + 0.020f, float(k) * 0.115f}} * rotY(0);
             p.rest = Xform{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {mu.x + 0.026f, mu.y + 0.020f, float(k) * 0.115f}} * Xform{{0, 0, 1}, {0, 1, 0}, {-1, 0, 0}, {}} * Xform{};
             Mesh ac = lathe({{0, 0}, {0.024f, 0}, {0.026f, 0.004f}, {0.026f, 0.018f}, {0.021f, 0.030f}, {0.008f, 0.033f}, {0, 0.033f}}, 32).paint(kDarkSteel);
             ac.append(cylinder(0.0042f, 0.030f, 12).paint(kSteel), translate(0, -0.028f, 0));
-            hw.append(ac, alignY({mu.x + 0.026f, mu.y + my + 0.026f, float(k) * 0.115f}, {0, 1, 0}));
+            silencerHw.append(ac, alignY({mu.x + 0.026f, mu.y + my + 0.026f, float(k) * 0.115f}, {0, 1, 0}));
         }
-        a.part("muffler internals", std::move(inner), gExhaust, cut, cThin);
+        a.part("muffler internals", std::move(inner), gExhaust, cut, cThin).fit = Fit::Stock;
     }
 
     // --- Outlets: rolled, brushed, heat-tinted at the ends ---
@@ -268,10 +268,33 @@ void buildExhaust(BuildContext& c) {
         tips.append(ring(r + 0.0052f, 0.0026f, 48, 12).paint(kStainless), p.frame(p.len));
         tips.append(bead(r, 0.0020f).paint(kTitanium), p.frame(0.014f));
     }
-    a.part("tailpipes", std::move(tips), gExhaust, cut, cThin);
+    a.part("tailpipes", std::move(tips), gExhaust, cut, cThin).fit = Fit::Stock;
     // Hangers
-    for (int k = -1; k < 2; k += 2) hw.append(sweep(bentTube({{mu.x + 0.02f, mu.y + my - 0.006f, float(k) * 0.235f}, {mu.x + 0.02f, mu.y + my + 0.055f, float(k) * 0.235f}, {mu.x + 0.02f, mu.y + my + 0.055f, float(k) * 0.285f}}, 0.014f), [](float) { return 0.0055f; }, 0, 12).paint(kSteel));
+    for (int k = -1; k < 2; k += 2) silencerHw.append(sweep(bentTube({{mu.x + 0.02f, mu.y + my - 0.006f, float(k) * 0.235f}, {mu.x + 0.02f, mu.y + my + 0.055f, float(k) * 0.235f}, {mu.x + 0.02f, mu.y + my + 0.055f, float(k) * 0.285f}}, 0.014f), [](float) { return 0.0055f; }, 0, 12).paint(kSteel));
     a.part("exhaust hardware", std::move(hw), gExhaust, cut);
+    a.part("silencer hardware", std::move(silencerHw), gExhaust, cut).fit = Fit::Stock;
+
+    // --- Straight-piped: plain tube in place of the catalysts, then on past where the silencer was to one outlet each ---
+    for (int b = 0; b < 2; ++b) {
+        const float side = b ? -1.0f : 1.0f, in = float(s.throughLen);
+        Mesh m = sweep(pp[b], [&](float) { return rx; }, kWall, 40, cs0 - 0.050f, cs1 + 0.050f).paint(kStainless);
+        m.bind(kFieldGas, c.cells(e.iExh[b], 0, pp[b].len, s.collectorLen, s.pipeLen)); open.append(m);
+        const Vec3 t = v3(L.tip[b]), from{mu.x + mx + 0.004f, mu.y - 0.028f, side * 0.205f};
+        const Path tail = bentTube({from, {mu.x + 0.070f, from.y, from.z}, {mu.x - 0.190f, t.y, t.z}, t}, 0.160f);
+        m = sweep(tail, [&](float) { return rx; }, kWall, 48, 0, in).paint(kTitanium);
+        m.bind(kFieldGas, c.cells(e.iExh[b], 0, in, s.pipeLen, s.pipeLen + s.throughLen)); open.append(m);
+        m = sweep(tail, [&](float x) { return rx + 0.0062f * smoothf(tail.len - 0.150f, tail.len - 0.110f, x); }, kWall + 0.0004f, 48, in, tail.len).paint(kTitanium);
+        const auto bindT = c.cells(e.iTip[b], in, tail.len, 0, e.net.pipes[size_t(e.iTip[b])].def.length);
+        m.bind(kFieldGas, bindT); open.append(m);
+        open.append(ring(rx + 0.0052f, 0.0026f, 48, 12).paint(kStainless), tail.frame(tail.len));
+        for (float x : {0.0f, in}) open.append(bead(rx, 0.0018f).paint(kTitanium), tail.frame(x));
+        // Hanger from the bracket that carried the silencer
+        const Vec3 h = tail.at(0.100f) + Vec3{0, rx - 0.001f, 0};
+        openHw.append(sweep(bentTube({h, {h.x, mu.y + my + 0.055f, h.z}, {h.x, mu.y + my + 0.055f, side * 0.285f}}, 0.014f), [](float) { return 0.0055f; }, 0, 12).paint(kSteel));
+        a.openTail = tail.len;
+    }
+    a.part("straight pipes", std::move(open), gExhaust, cut, cThin).fit = Fit::Straight;
+    a.part("straight pipe hangers", std::move(openHw), gExhaust, cut).fit = Fit::Straight;
 }
 
 }  // namespace geo

@@ -51,6 +51,8 @@ enum class Anim : uint8_t { Static, Crank, Rod, Piston, Valve, Spring, Finger, C
 
 enum Group : int { gBlock, gHeads, gCovers, gFront, gRotating, gValvetrain, gIntake, gExhaust, gCooling, gOil, gDrive, gStand, gFloor, gGroups };
 
+enum class Fit : uint8_t { Always, Stock, Straight };      // which exhaust a part belongs to; the model carries both
+
 struct Part {
     std::string name;
     int mesh = 0;
@@ -64,6 +66,7 @@ struct Part {
     Vec3 explode;                           // direction and distance in exploded view
     float ratio = 1;                        // speed relative to the crank for rotating accessories
     bool hidden = false;                    // fully enclosed by closed castings
+    Fit fit = Fit::Always;
     size_t tris = 0;
 };
 
@@ -75,7 +78,7 @@ struct Assembly {
     std::vector<ChainLoop> chains;          // timing chains, one per bank
     std::array<std::vector<Vec3>, kCyl> headers;    // routed primary centrelines
     float headerLen[kCyl]{};                // achieved developed lengths, m
-    float headerGap = 0, headerBend = 0, pipeBend = 0, pipeLen = 0;   // routing quality
+    float headerGap = 0, headerBend = 0, pipeBend = 0, pipeLen = 0, openTail = 0;   // routing quality
     int add(Mesh m) { meshes.push_back(std::move(m)); return int(meshes.size()) - 1; }
     Part& part(const char* name, Mesh m, int group, uint32_t flags = 0, int cap = -1) {
         Part p; p.name = name; p.mesh = add(std::move(m)); p.group = group; p.flags = flags; p.cap = cap; parts.push_back(p); return parts.back();

@@ -141,6 +141,11 @@ static void controls(HudState& h, SimThread& sim, const Snapshot& s, ImVec2 scr)
     }
     c.mode = modes[h.load]; c.dynoRpm = h.dynoRpm;
 
+    heading("Exhaust");
+    int ex = h.sim.straightPipe; if (segmented("exhaust", {"Stock", "Straight pipe"}, &ex)) h.sim.straightPipe = ex == 1;
+    if (h.sim.straightPipe) note("Catalysts, sub muffler and silencer are cut out. Each bank breathes through one open pipe: a little more power, and very loud.");
+    else { int fl = c.exhaustFlap + 1; note("Muffler bypass"); if (segmented("flap", {"Automatic", "Closed", "Open"}, &fl)) c.exhaustFlap = fl - 1; }
+
     heading("Engine management");
     bool autoL = c.lambda <= 0; if (toggle("Automatic mixture", &autoL)) c.lambda = autoL ? 0 : 1.0;
     if (!autoL) slider("Air to fuel, \xCE\xBB", &c.lambda, 0.70, 1.40, "%.2f", 1.0);
@@ -149,8 +154,7 @@ static void controls(HudState& h, SimThread& sim, const Snapshot& s, ImVec2 scr)
     if (c.limiter <= 0) c.limiter = s.spec.fuelCut;
     slider("Rev limiter", &c.limiter, 6000, 14000, "%.0f rpm", s.spec.fuelCut);
     slider("Cycle-to-cycle variation", &h.sim.cyclic, 0, 0.2, "%.3f", 0.055);
-    int fl = c.exhaustFlap + 1; ImGui::Dummy({0, 1}); note("Muffler bypass"); if (segmented("flap", {"Automatic", "Closed", "Open"}, &fl)) c.exhaustFlap = fl - 1;
-    int fn = c.fans + 1; note("Radiator fans"); if (segmented("fans", {"Automatic", "Off", "Full"}, &fn)) c.fans = fn - 1;
+    int fn = c.fans + 1; ImGui::Dummy({0, 1}); note("Radiator fans"); if (segmented("fans", {"Automatic", "Off", "Full"}, &fn)) c.fans = fn - 1;
 
     heading("Surroundings");
     double ta = c.Tamb - 273.15; if (slider("Air temperature", &ta, -20, 45, "%.0f \xC2\xB0""C", 25)) c.Tamb = ta + 273.15;
@@ -254,7 +258,7 @@ static void tabBreathing(HudState& h, const Snapshot& s) {
         run(h.iPrimary[i]); const double x1 = x; run(h.iExh[i % 2]);
         double a = 0.8, b = 1.3; for (auto& q : v) { a = std::min(a, double(q.y)); b = std::max(b, double(q.y)); }
         Plot p("expipe", "Along the exhaust, right now", "bar", 170, 0, x, std::floor(a * 10) / 10, std::ceil(b * 5) / 5, "metres from the valve");
-        p.line(v, kOrange, 2, false); p.vline(x1, "merge"); p.vline(x1 + sp.catStart, "catalyst"); p.vline(x1 + sp.subStart, "sub muffler");
+        p.line(v, kOrange, 2, false); p.vline(x1, "merge"); if (!sp.straightPipe) { p.vline(x1 + sp.catStart, "catalyst"); p.vline(x1 + sp.subStart, "sub muffler"); }
         if (p.hovered() && !v.empty()) { size_t k = 0; while (k + 1 < v.size() && v[k].x < p.hoverX()) ++k; p.readout({{kOrange, strf("%.3f bar", v[k].y)}}, strf("%.2f m", v[k].x).c_str()); }
     }
     ImGui::Dummy({0, 4});
@@ -347,7 +351,8 @@ static void tabHeat(HudState& h, const Snapshot& s) {
     auto mx = [](const double* a) { return *std::max_element(a, a + kCyl) - 273.15; };
     row("Piston crown", "%.0f \xC2\xB0""C", mx(t.piston)); row("Cylinder head", "%.0f \xC2\xB0""C", mx(t.head)); row("Cylinder liner", "%.0f \xC2\xB0""C", mx(t.liner)); row("Exhaust valve", "%.0f \xC2\xB0""C", mx(t.exValve));
     if (!h.pipes.empty()) { double a = 0; for (int i = 0; i < kCyl; ++i) { const auto& q = h.pipes[size_t(h.iPrimary[i])]; for (int k = 0; k < q.n; ++k) a = std::max(a, double(s.gas[q.o + k][3])); } row("Exhaust manifold", "%.0f \xC2\xB0""C", a - 273.15); }
-    row("Catalysts", "%.0f / %.0f \xC2\xB0""C", s.catT[0] - 273.15, s.catT[1] - 273.15);
+    if (s.spec.straightPipe) row("Catalysts", "%s", "removed");
+    else row("Catalysts", "%.0f / %.0f \xC2\xB0""C", s.catT[0] - 273.15, s.catT[1] - 273.15);
 }
 
 static void fft(std::vector<std::complex<float>>& a) {

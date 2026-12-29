@@ -81,8 +81,9 @@ void Engine::build() {
     for (int b = 0; b < 2; ++b) {
         const double a5 = 5 * A(s.primaryDia), ap = A(s.pipeDia), c0 = s.catStart, c1 = s.catStart + s.catLen;
         const double L = s.pipeLen + s.throughLen;                  // runs on through the silencer's inlet chamber
-        iExh[b] = add("exhaust pipe", PipeKind::Exhaust, b, b, L,
-                      {{0, a5}, {s.collectorLen, ap}, {c0 - 0.06, ap}, {c0, A(s.catDia)}, {c1, A(s.catDia)}, {c1 + 0.06, ap}, {L, ap}}, 0.0290, 1.34, Te, 0.0060, 1.4);
+        std::vector<AreaKnot> bore{{0, a5}, {s.collectorLen, ap}, {c0 - 0.06, ap}, {c0, A(s.catDia)}, {c1, A(s.catDia)}, {c1 + 0.06, ap}, {L, ap}};
+        if (s.straightPipe) bore = {{0, a5}, {s.collectorLen, ap}, {L, ap}};
+        iExh[b] = add("exhaust pipe", PipeKind::Exhaust, b, b, L, std::move(bore), 0.0290, 1.34, Te, 0.0060, 1.4);
     }
     const double vA = s.mufflerIn * s.mufflerVol, vB = s.mufflerMid * s.mufflerVol, vR = s.mufflerVol - vA - vB, w = s.mufflerWidth;
     iSub = add("sub muffler", PipeKind::SubMuffler, -1, 0, s.subLen, {{0, s.subVol / s.subLen}}, 0.065, 1.35, Te, 0.02, 1);
@@ -94,7 +95,13 @@ void Engine::build() {
         iTubeA[b] = add("inner tube A-B", PipeKind::Inner, b, 0, s.transferLen, {{0, A(s.transferDia)}}, 0.0225, 1.35, Te, 0.008, 1);
         iTubeB[b] = add("inner tube B-R", PipeKind::Inner, b, 1, s.transferLen, {{0, A(s.transferDia)}}, 0.0225, 1.35, Te, 0.008, 1);
     }
-    for (int k = 0; k < kTips; ++k) iTip[k] = add("tailpipe", PipeKind::Tip, -1, k, s.tipLen, {{0, A(s.tipDia)}}, 0.0225, 1.35, Te, 0.006, 1.2);
+    for (int k = 0; k < kTips; ++k) {                // straight-piped, the first two are the open ends of the two pipes
+        const bool open = s.straightPipe && k < kBanks;
+        iTip[k] = add("tailpipe", PipeKind::Tip, -1, k, open ? s.openTailLen : s.tipLen, {{0, A(open ? s.pipeDia : s.tipDia)}}, 0.0225, 1.35, Te, 0.006, 1.2);
+    }
+    // Both exhausts have the same list of pipes, so that one can take over from the other in mid-run and the picture
+    // fits either. What a straight-piped car does without stays in the list, closed at both ends.
+    silencers_ = {iSub, iMufA, iMufB, iMufR, iTubeA[0], iTubeA[1], iTubeB[0], iTubeB[1], iTip[2]};
     net.finalize(float(ctl.pAmb));
 
     // Runner positions along the surge tank follow the bore pitch.
@@ -107,7 +114,7 @@ void Engine::build() {
     filter_.clear(); perf_.clear(); through_.clear();
     for (int b = 0; b < 2; ++b) filter_.push_back({net.pipes[iDirty[b]].o, net.pipes[iClean[b]].o, 0.012f, 9.0f, 0.03f, 0});
     const Pipe& sub = net.pipes[iSub];
-    for (int b = 0; b < 2; ++b) {
+    for (int b = 0; b < 2 && !s.straightPipe; ++b) {
         const Pipe& e = net.pipes[iExh[b]];
         for (int k = 0; k < e.n; ++k) {
             const double x = (k + 0.5) * e.dx - s.subStart;
@@ -151,6 +158,7 @@ void Engine::adopt(const Engine& o) {
     auto own = std::make_unique<Engine>(*this);
     *this = o;
     dt = own->dt; rate = own->rate; net = own->net;
+    spec.straightPipe = own->spec.straightPipe;
     std::copy(std::begin(own->plenumCell), std::end(own->plenumCell), plenumCell);
     wallCells = own->wallCells; wallC = own->wallC; wallExt = own->wallExt; wallCond = own->wallCond;
     const auto keepFlow = [](std::vector<Coupling>& mine, const std::vector<Coupling>& old) {
@@ -162,6 +170,11 @@ void Engine::adopt(const Engine& o) {
     filter_ = own->filter_; keepFlow(filter_, o.filter_);
     through_ = own->through_; keepFlow(through_, o.through_);
     net.resample(o.net);
+    if (spec.straightPipe != o.spec.straightPipe) {      // silencers come off the shelf, or go back on it, full of plain air
+        for (int id : silencers_) net.fill(id, float(ctl.pAmb), float(ctl.Tamb));
+        net.primitives();
+        std::fill(std::begin(radTip_), std::end(radTip_), 0.0f);
+    }
     slowCount_ = 0;
 }
 
@@ -207,6 +220,7 @@ void Engine::gasStep(float h) {
     const float pa = float(ctl.pAmb), Ta = float(ctl.Tamb);
 
     for (int id : {iPlenum, iSub, iMufA, iMufB, iMufR, iDirty[0], iDirty[1], iClean[0], iClean[1]}) { net.setWall(net.left(id)); net.setWall(net.right(id)); }
+    if (spec.straightPipe) for (int id : {iTubeA[0], iTubeA[1], iTubeB[0], iTubeB[1], iTip[2]}) { net.setWall(net.left(id)); net.setWall(net.right(id)); }
 
     // --- Air path ---
     const Pipe& pl = net.pipes[iPlenum];
@@ -279,13 +293,18 @@ void Engine::gasStep(float h) {
         PipeEnd in[kThrows];
         for (int t = 0; t < kThrows; ++t) in[t] = net.right(iPrimary[2 * t + b]);
         net.connectMerge(in, kThrows, net.left(iExh[b]));
-        const double d = side(b);
-        const float valve = 0.012f + 0.968f * float(ecu.exhaustFlap);                       // shut, it still leaks a little
-        net.connectVolume(net.right(iExh[b]), across(iMufR, d * kPipeX), valve, 0.5f, 0.0f, h);
-        net.connectVolume(net.left(iTubeA[b]), across(iMufA, d * kTubeAX), 1.0f, 0.5f, 0.0f, h);
-        net.connectVolume(net.right(iTubeA[b]), across(iMufB, d * kTubeAX), 1.0f, 0.5f, 0.0f, h);
-        net.connectVolume(net.left(iTubeB[b]), across(iMufB, d * kTubeBX), 1.0f, 0.5f, 0.0f, h);
-        net.connectVolume(net.right(iTubeB[b]), across(iMufR, d * kTubeBX), 1.0f, 0.5f, 0.0f, h);
+        if (spec.straightPipe) {
+            const PipeEnd end = net.right(iExh[b]);
+            net.connectMerge(&end, 1, net.left(iTip[b]));
+        } else {
+            const double d = side(b);
+            const float valve = 0.012f + 0.968f * float(ecu.exhaustFlap);                   // shut, it still leaks a little
+            net.connectVolume(net.right(iExh[b]), across(iMufR, d * kPipeX), valve, 0.5f, 0.0f, h);
+            net.connectVolume(net.left(iTubeA[b]), across(iMufA, d * kTubeAX), 1.0f, 0.5f, 0.0f, h);
+            net.connectVolume(net.right(iTubeA[b]), across(iMufB, d * kTubeAX), 1.0f, 0.5f, 0.0f, h);
+            net.connectVolume(net.left(iTubeB[b]), across(iMufB, d * kTubeBX), 1.0f, 0.5f, 0.0f, h);
+            net.connectVolume(net.right(iTubeB[b]), across(iMufR, d * kTubeBX), 1.0f, 0.5f, 0.0f, h);
+        }
         if (airPumpFlow > 0)
             for (int t = 0; t < kThrows; ++t) {
                 const float m = float(airPumpFlow / kThrows);
@@ -294,11 +313,13 @@ void Engine::gasStep(float h) {
     }
     for (Coupling& q : perf_) net.connectCells(q.a, q.b, q.area, q.loss, q.len, q.m, h, float(spec.subPacking));
     for (Coupling& q : through_) net.connectCells(q.a, q.b, q.area, q.loss, q.len, q.m, h);
-    for (int k = 0; k < kTips; ++k) {
-        net.connectVolume(net.left(iTip[k]), across(iMufR, (k - 1) * kTipX), 1.0f, 0.4f, 0.0f, h);
-        const EndFlow f = net.connectAtmosphere(net.right(iTip[k]), pa, Ta, 1.0f, 0.3f, radTip_[k], h);
+    src.tipU[2] = src.tipQ[2] = 0;
+    for (int k = 0; k < spec.outlets(); ++k) {
+        if (!spec.straightPipe) net.connectVolume(net.left(iTip[k]), across(iMufR, (k - 1) * kTipX), 1.0f, 0.4f, 0.0f, h);
+        const PipeEnd mouth = net.right(iTip[k]);
+        const EndFlow f = net.connectAtmosphere(mouth, pa, Ta, 1.0f, 0.3f, radTip_[k], h);
         src.tipU[k] = -f.vel;
-        src.tipQ[k] = -f.vel * float(circArea(spec.tipDia));
+        src.tipQ[k] = -f.vel * mouth.A;
     }
     net.update(h);
 }
@@ -643,7 +664,7 @@ void Engine::slowStep(double h) {
         const Pipe& e = net.pipes[iExh[b]];
         double T = 0; int n = 0;
         for (int k = 0; k < e.n; ++k) if (net.lin[e.o + k] > 500) { T += net.Tw[e.o + k]; ++n; }
-        catT[b] = T / std::max(1, n);
+        catT[b] = n ? T / n : ctl.Tamb;
     }
 
     // --- Caloric properties of each pipe follow its temperature and composition ---

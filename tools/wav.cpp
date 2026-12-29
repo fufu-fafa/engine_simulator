@@ -11,13 +11,15 @@ int main(int argc, char** argv) {
     std::string path = "engine.wav", script = "full";
     P3 pos{-4.6, 0.9, 1.6};
     double hold = 8000;
+    EngineSpec spec;
     for (int i = 1; i < argc; ++i) {
         if (!std::strcmp(argv[i], "-o") && i + 1 < argc) path = argv[++i];
         else if (!std::strcmp(argv[i], "-s") && i + 1 < argc) script = argv[++i];
         else if (!std::strcmp(argv[i], "-front")) pos = {2.6, 1.2, 0.8};
+        else if (!std::strcmp(argv[i], "-straight")) spec.straightPipe = true;
         else if (!std::strcmp(argv[i], "-rpm") && i + 1 < argc) hold = atof(argv[++i]);
     }
-    auto e = std::make_unique<Engine>(EngineSpec{});
+    auto e = std::make_unique<Engine>(spec);
     Acoustics ac(e->spec, e->rate);
     LoudnessRider ride;
     Listener l; l.pos = pos;

@@ -16,6 +16,7 @@ int main(int argc, char** argv) {
     double rpm = 3000, pedal = 0.4, warm = 0.5, thermalRate = 1;
     float scale = 1;
     bool prof = false;
+    v10::EngineSpec spec;
     std::vector<std::pair<std::string, std::string>> set;
     ViewOptions v; Camera cam = presets()[1].cam;
     std::vector<std::string> shots;                    // several views from one build: "name:preset"
@@ -34,6 +35,7 @@ int main(int argc, char** argv) {
         else if (is("-orbit")) { cam.yaw = num(); cam.pitch = num(); cam.dist = num(); }
         else if (is("-mode")) v.mode = int(num());
         else if (is("-xray")) v.xray = true;
+        else if (is("-straight")) spec.straightPipe = true;
         else if (is("-scale")) scale = num();
         else if (is("-prof")) prof = true;
         else if (is("-solid")) { v.xray = false; v.section = false; v.explode = 0; }
@@ -52,7 +54,6 @@ int main(int argc, char** argv) {
     auto t0 = std::chrono::steady_clock::now();
     auto ms = [&] { const auto t = std::chrono::steady_clock::now(); const double d = std::chrono::duration<double, std::milli>(t - t0).count(); t0 = t; return d; };
 
-    v10::EngineSpec spec;
     auto e = std::make_unique<v10::Engine>(spec);
     e->ctl.ignition = true; e->ctl.mode = v10::LoadMode::DynoHold; e->ctl.dynoRpm = rpm; e->ctl.pedal = pedal; e->ctl.thermalRate = thermalRate;
     for (double& o : e->om) o = rpm * v10::kRpm;

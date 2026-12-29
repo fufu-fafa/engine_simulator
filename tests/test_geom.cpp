@@ -66,6 +66,7 @@ int main() {
             req("mean developed length against the solver", std::fabs(0.5f * (lo + hi) - float(sp.primaryLen)) < 0.004f, 0.5 * (lo + hi) * 1e3, "mm");
             req("clearance between tubes", a.headerGap > -0.004f, a.headerGap * 1e3, "mm");
             req("exhaust pipe length against the solver", std::fabs(a.pipeLen - float(sp.pipeLen)) < 0.004f, a.pipeLen * 1e3, "mm");
+            req("straight pipe's tail against the solver", std::fabs(a.openTail - float(sp.throughLen + sp.openTailLen)) < 0.004f, a.openTail * 1e3, "mm");
             size_t nan = 0, empty = 0;
             for (const Mesh& q : a.meshes) { empty += q.i.empty(); for (const Vertex& v : q.v) nan += !(std::fabs(v.p.x) < 50 && std::fabs(v.p.y) < 50 && std::fabs(v.p.z) < 50); }
             req("parts generated", a.parts.size() > 100 && !empty, double(a.parts.size()), "");

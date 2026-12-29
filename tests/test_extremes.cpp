@@ -21,6 +21,7 @@ int main() {
     auto at = [](Engine& e, double rpm, LoadMode m) { e.ctl.ignition = true; e.ctl.mode = m; e.ctl.dynoRpm = rpm; for (double& o : e.om) o = rpm * kRpm; };
     EngineSpec big; big.bore = 0.094; big.stroke = 0.092; big.borePitch = 0.103; big.compression = 15; big.primaryLen = 0.56; big.trumpetLen = 0.09;
     EngineSpec small; small.bore = 0.078; small.stroke = 0.060; small.compression = 8; small.primaryLen = 0.80; small.trumpetLen = 0.26; small.bankAngle = 60; small.intake.duration = 320; small.exhaust.duration = 310;
+    EngineSpec open; open.straightPipe = true;
     std::vector<Case> cs = {
         {"80 octane at full load knocks and is retarded", [&](Engine& e) { at(e, 3000, LoadMode::DynoHold); e.ctl.pedal = 1; e.spec.fuelRON = 80; }, nullptr, 3.0, [](Engine& e, double, int k, int) { double r = 0; for (double v : e.ecu.knockRetard) r += v / kCyl; return need(k > 20 && r > 2, "expected knock and several degrees of retard", r); }},
         {"100 octane at the same point does not", [&](Engine& e) { at(e, 3000, LoadMode::DynoHold); e.ctl.pedal = 1; }, nullptr, 2.0, [](Engine&, double, int k, int) { return need(k < 25, "too much knock", k); }},
@@ -36,6 +37,10 @@ int main() {
         {"radiator fans off, no cooling air: boils", [&](Engine& e) { at(e, 7000, LoadMode::DynoHold); e.ctl.pedal = 1; e.ctl.wind = 0; e.ctl.fans = 0; e.ctl.thermalRate = 60; }, nullptr, 3.5, [](Engine& e, double, int, int) { return need(e.thermal.mixT > 390, "should overheat", e.thermal.mixT - 273.15); }},
         {"6.4 litres, 15:1, short pipes", [&](Engine& e) { at(e, 7000, LoadMode::DynoHold); e.ctl.pedal = 1; }, nullptr, 2.0, [](Engine& e, double, int, int) { return need(e.metrics.torque > 480, "should be strong", e.metrics.torque); }, big},
         {"2.9 litres, 8:1, wild cams, 60 degrees", [&](Engine& e) { at(e, 8500, LoadMode::DynoHold); e.ctl.pedal = 1; }, nullptr, 2.0, [](Engine& e, double, int, int) { return need(e.metrics.torque > 100, "should run", e.metrics.torque); }, small},
+        {"straight pipes, full power: stronger than stock", [&](Engine& e) { at(e, 8000, LoadMode::DynoHold); e.ctl.pedal = 1; e.ctl.thermalRate = 25; }, nullptr, 2.0, [](Engine& e, double, int, int) { return need(e.metrics.torque > 472 && e.metrics.torque < 515, "torque out of range", e.metrics.torque); }, open},
+        {"straight pipes, bouncing off the limiter", [&](Engine& e) { at(e, 8000, LoadMode::Neutral); e.ctl.pedal = 1; }, nullptr, 3.0, [](Engine&, double m, int, int) { return need(m < 9750, "overshot the limiter", m); }, open},
+        {"straight pipes, cold start at -20 C", [&](Engine& e) { e.ctl.Tamb = 253.15; e.reset(false); e.ctl.ignition = true; }, [](Engine& e, double t) { e.ctl.starter = t < 4 && e.rpm() < 560; }, 7.0, [](Engine& e, double, int, int) { return need(e.rpm() > 900, "did not keep running", e.rpm()); }, open},
+        {"light solver, straight pipes", [&](Engine& e) { at(e, 8700, LoadMode::DynoHold); e.ctl.pedal = 1; }, nullptr, 1.5, nullptr, open},
         {"light solver, full power", [&](Engine& e) { at(e, 8700, LoadMode::DynoHold); e.ctl.pedal = 1; }, nullptr, 1.5, nullptr},
         {"stalled in gear, then restarted", [&](Engine& e) { at(e, 900, LoadMode::DynoHold); e.ctl.dynoRpm = 200; }, [](Engine& e, double t) { if (t > 1.0) { e.ctl.mode = LoadMode::Neutral; e.ctl.starter = e.rpm() < 560 && t < 5; } }, 5.5, [](Engine& e, double, int, int) { return need(e.rpm() > 700, "did not restart", e.rpm()); }},
     };
@@ -81,6 +86,25 @@ int main() {
         const bool ok = std::fabs(m1 / m0 - 1) < 0.002 && std::fabs(after / before - 1) < 0.03 && !floats && !mis && bad.empty() && a->cyl[0].phi == phase;
         if (!ok) ++fails;
         std::printf("  %s solver swapped at 7,500 rpm, %s: gas %+.3f %%, torque %+.1f %%, %d valves loose, %d misfires, %.0f ms %s\n", ok ? "PASS" : "FAIL", up ? "light to full" : "full to light", 100 * (m1 / m0 - 1), 100 * (after / before - 1), floats, mis, ms, bad.c_str());
+    }
+    for (int k = 0; k < 4; ++k) {          // nor may a change of exhaust upset the engine
+        const bool straight = k % 2 == 0; const double rpm = k < 2 ? 8000 : 2500, pedal = k < 2 ? 1 : 0.3;
+        EngineSpec from, to; from.straightPipe = !straight; to.straightPipe = straight;
+        auto a = std::make_unique<Engine>(from);
+        at(*a, rpm, LoadMode::DynoHold); a->ctl.pedal = pedal; a->run(1.0);
+        auto b = std::make_unique<Engine>(to);
+        b->adopt(*a);
+        std::string bad; int floats = 0, mis = 0; double top = 0;
+        for (int j = 0; j < 24000 && bad.empty(); ++j) {
+            b->step();
+            if (j % 16 == 0) bad = audit(*b);
+            for (const auto& q : b->cyl) { floats += q.inV.floating || q.exV.floating; mis += q.last.misfire; }
+            top = std::max(top, std::fabs(b->rpm() / rpm - 1));
+        }
+        const bool flows = straight ? b->src.tipQ[2] == 0 && b->src.tipU[0] != 0 : b->src.tipU[2] != 0;
+        const bool ok = bad.empty() && !floats && !mis && top < 0.08 && flows && b->spec.straightPipe == straight;
+        if (!ok) ++fails;
+        std::printf("  %s exhaust changed at %.0f rpm, %s: speed strays %.1f %%, %d valves loose, %d misfires %s\n", ok ? "PASS" : "FAIL", rpm, straight ? "stock to straight" : "straight to stock", 100 * top, floats, mis, bad.c_str());
     }
     std::printf(fails ? "\n%d FAILED" : "\nAll extreme cases passed", int(fails));
     std::printf("  (%.1f s)\n", std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());

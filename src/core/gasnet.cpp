@@ -95,6 +95,13 @@ void GasNet::resample(const GasNet& o) {
     primitives();
 }
 
+void GasNet::fill(int k, float p0, float T0) {
+    const Pipe& q = pipes[size_t(k)];
+    const float d = p0 / (kRgas * T0);
+    for (int i = q.o; i < q.o + q.n; ++i) { rho[i] = d; E[i] = p0 * gi[i]; mom[i] = ry1[i] = ry2[i] = 0; }
+    for (int s = 0; s < 2; ++s) { Ghost& h = ghosts_[size_t(2 * k + s)]; h.r = d; h.p = p0; h.u = h.y1 = h.y2 = 0; }
+}
+
 void GasNet::primitives() {
     const int N = ncell;
     VLOOP for (int i = 0; i < N; ++i) {

@@ -31,6 +31,7 @@ public:
         v10::Listener ear;
         double cyclic = 0.055, octane = 100;
         int solver = 0;                // 0 automatic, 1 full (48 kHz), 2 light (32 kHz)
+        bool straightPipe = false;     // open pipes in place of the catalysts and silencers
     };
     void set(const Settings& s) { std::lock_guard<std::mutex> l(m_); set_ = s; }
     void crank();                       // turn the key: ignition on, starter until it fires
@@ -65,10 +66,11 @@ private:
     std::atomic<int> underruns_{0};
     std::atomic<bool> light_{false};
     int starved_ = 0;
-    std::vector<v10::Pipe> ref_;                        // full-resolution pipe layout, shared with the 3D model
+    std::vector<v10::Pipe> ref_;                        // full-resolution pipe layout of the stock car, shared with the 3D model
     void create(const v10::EngineSpec& s, bool light);
     double duck_ = 0, duckTo_ = 1;                      // short fades around anything that interrupts the sound
-    void setLight(bool on);
+    int hush_ = 0;                                      // blocks to stay silent after a change of exhaust
+    void refit(bool light, bool straightPipe);
     void queue(std::function<void()> f, bool quiet = false);
     std::vector<std::function<void()>> todo_, quiet_;   // commands, executed between blocks; quiet_ waits for a fade
     std::unique_ptr<Snapshot> ready_, spare_;
