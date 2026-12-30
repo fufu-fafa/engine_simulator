@@ -53,7 +53,7 @@ private:
     v10::Rng rng_;
     double fanAngle_[3]{};
     float shaft_ = 0;
-    double out_ = 0, hub_ = 0;             // the Ducati's gearbox output shaft and clutch hub, rad
+    double out_ = 0, hub_ = 0;             // gearbox output shaft, and the Ducati's clutch hub, rad
 };
 
 }  // namespace app

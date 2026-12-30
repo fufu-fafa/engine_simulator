@@ -17,22 +17,23 @@ int main(int argc, char** argv) {
         else if (argv[i][0] == '-' && i + 1 < argc) { from.push_back({argv[i], atof(argv[i + 1])}); ++i; }
         else budget = atof(argv[i]);
     }
-    const bool civic = car == Machine::Civic, bike = car == Machine::V4r;
+    const bool miata = car == Machine::Miata, bike = car == Machine::V4r;
     const EngineSpec s = specOf(car); const CombustionModel cm;      // the search starts from the current specification
     // LFA, published: 480 Nm at 6,800, 412 kW (452 Nm) at 8,700, and at least 432 Nm from 3,700 to 9,000 rpm.
     std::vector<Aim> target = {{3700, 441, 1.4}, {4300, 446, 1.2}, {5200, 458, 0.7}, {6000, 468, 0.7}, {6800, 480, 1.6}, {7800, 468, 0.8}, {8700, 452, 1.6}, {9000, 440, 1.0}};
     std::vector<Dim> d = {{"-Lt", 0.11, 0.26, s.trumpetLen, 0.012}, {"-Lp", 0.60, 0.80, s.primaryLen, 0.025}, {"-Dp", 0.043, 0.047, s.primaryDia, 0.0008}, {"-Dt", 0.044, 0.050, s.throttleDia, 0.0010},
                           {"-Cf", 0.50, 0.66, s.intake.flowMax, 0.018}, {"-Li", 0.0104, 0.0120, s.intake.lift, 0.0003}, {"-Du", 276, 298, s.intake.duration, 3}, {"-Dx", 266, 288, s.exhaust.duration, 3}, {"-wos", 1.10, 1.65, cm.woschni, 0.03}};
     std::vector<double> angles = {0};                  // 0 = as the ECU's map has it
-    if (civic) {
-        // The Civic's one published figure is its peak power at the wheels. The shape is that of another K24A2 with
-        // sharper cams, and counts for little. Here the cam angle is chosen anew for every candidate.
-        target.clear();
-        const double scale = CivicData::wheelHp / 233.0;
-        for (int k = 0; k < 8; ++k) target.push_back({CivicData::rpm[k], scale * CivicData::wheel[k] / CivicData::wheelShare * CivicData::hp / (CivicData::rpm[k] * kRpm), k < 6 ? 0.12 : 1.5});
-        d = {{"-Lt", 0.17, 0.36, s.trumpetLen, 0.02}, {"-Drun", 0.043, 0.050, s.runnerDia, 0.001}, {"-Vp", 0.0016, 0.0045, s.plenumVol, 0.0004}, {"-Ld", 0.40, 1.10, s.ductLen, 0.08},
-             {"-Lp", 0.38, 0.75, s.primaryLen, 0.04}, {"-Ls", 0.20, 0.85, s.secondaryLen, 0.07}, {"-Cf", 0.70, 0.84, s.intake.flowMax, 0.02}, {"-Cfx", 0.66, 0.71, s.exhaust.flowMax, 0.01}, {"-Dport", 0.043, 0.047, s.portDia, 0.0008}};
-        angles = {90, 99, 108};
+    if (miata) {
+        // Peak power and torque at the wheels were published. The speeds they belong to are those of the same engine in
+        // another car. Here the cam angle is chosen anew for every candidate.
+        const double kW = MiataData::wheelHp * MiataData::hp / MiataData::wheelShare;
+        const auto at = [&](double rpm, double share) { return share * kW / (rpm * kRpm); };
+        const double peak = MiataData::wheelLbft * MiataData::lbft / MiataData::wheelShare;
+        target = {{3500, 0.88 * peak, 0.2}, {4400, 0.95 * peak, 0.4}, {MiataData::torqueRpm, peak, 1.2}, {6200, at(6200, 0.95), 0.6}, {MiataData::powerRpm, at(MiataData::powerRpm, 1), 1.5}, {7600, at(7600, 0.98), 0.5}};
+        d = {{"-Lt", 0.17, 0.32, s.trumpetLen, 0.02}, {"-Drun", 0.043, 0.050, s.runnerDia, 0.001}, {"-Vp", 0.0020, 0.0045, s.plenumVol, 0.0004}, {"-Ld", 0.46, 0.75, s.ductLen, 0.06},
+             {"-Lp", 0.42, 0.55, s.primaryLen, 0.03}, {"-Ls", 0.33, 0.52, s.secondaryLen, 0.04}, {"-Cf", 0.70, 0.84, s.intake.flowMax, 0.02}, {"-Cfx", 0.66, 0.71, s.exhaust.flowMax, 0.01}, {"-Dport", 0.043, 0.047, s.portDia, 0.0008}};
+        angles = {86, 96, 106};
     }
     if (bike) {
         // Two points were published and a third was measured at the rear wheel. What the curve does between them is drawn
@@ -47,9 +48,9 @@ int main(int argc, char** argv) {
     }
     for (const auto& f : from) for (auto& q : d) if (!std::strcmp(f.first, q.name)) q.x = f.second;
     auto eval = [&](const std::vector<double>& x, std::vector<double>& T) {
-        Setup su; su.spec = s; su.settle = civic ? 0.38 : bike ? 0.80 : 0.65; su.measure = civic ? 0.09 : bike ? 0.15 : 0.12;
+        Setup su; su.spec = s; su.settle = miata ? 0.38 : bike ? 0.80 : 0.65; su.measure = miata ? 0.09 : bike ? 0.15 : 0.12;
         for (size_t i = 0; i < d.size(); ++i) su.option(d[i].name, x[i]);
-        if (civic) { su.spec.trumpetDia = su.spec.runnerDia + 0.003; su.spec.tolerance = 0; su.cm.cyclic = 0; }
+        if (miata) { su.spec.trumpetDia = su.spec.runnerDia + 0.003; su.spec.tolerance = 0; su.cm.cyclic = 0; }
         const size_t na = angles.size();
         std::vector<double> all(target.size() * na);
         parallel(all.size(), threads, [&](size_t k) { Setup u = su; u.inP = angles[k % na]; const Result r = measure(u, target[k / na].rpm); all[k] = r.error.empty() ? r.m.torque : 0; });

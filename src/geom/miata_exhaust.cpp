@@ -1,5 +1,5 @@
-// The Civic's exhaust: a 4-2-1 header down behind the engine, a flexible joint, one wide pipe under the floor with a
-// resonator and a muffler around it, one outlet at the right rear. Straight-piped, the two cans are simply not there.
+// The Miata's exhaust: a 4-2-1 header down the right side of the engine, a flexible joint, one wide pipe under the floor with
+// a resonator and a muffler around it, one outlet at the right rear. Straight-piped, the two cans are simply not there.
 #include "fittings.h"
 #include "router.h"
 #include "../render/renderer.h"
@@ -38,12 +38,12 @@ Mesh merge(const std::vector<Vec3>& from, float rIn, Vec3 hub, Vec3 ax, float rO
     return m;
 }
 
-// Keeps the header clear of block, bedplate, oil filter, drive shaft and ground
+// Keeps the header clear of block, bedplate, oil filter, bell housing and ground
 Vec3 clear(const Datums& d, float floorY, Vec3 p, float r) {
     Vec3 out;
     const float need = r + 0.009f;
     if (std::fabs(p.x) < d.half + 0.03f) {
-        const float wall = p.y > d.deck - 0.02f ? 0.084f : p.y > 0.11f ? 0.0660f : 0.1120f;      // the engine's rear face, by height
+        const float wall = p.y > d.deck - 0.02f ? 0.084f : p.y > 0.11f ? 0.0660f : 0.1120f;      // the engine's right side, by height
         if (p.y > -0.18f && p.y < d.deck + 0.10f && p.z < wall + need) out.z += wall + need - p.z;
     }
     const auto rod = [&](Vec3 a, Vec3 b, float R) {             // out of a cylinder
@@ -52,14 +52,14 @@ Vec3 clear(const Datums& d, float floorY, Vec3 p, float r) {
         if (l < R + need && l > 1e-5f) out += o * ((R + need - l) / l);
     };
     rod({0.132f, 0.030f, 0.10f}, {0.132f, 0.030f, 0.205f}, 0.036f);
-    rod({-0.30f, -0.045f, 0.165f}, {0.60f, -0.045f, 0.165f}, 0.020f);
+    if (p.x < d.rearX + 0.01f && p.x > d.rearX - 0.20f) { const Vec3 o{0, p.y, p.z}; const float l = length(o); if (l < 0.165f + need) out += o * ((0.165f + need - l) / l); }
     if (p.y < floorY + 0.20f + r) out.y += floorY + 0.20f + r - p.y;
     return out * 0.7f;
 }
 
 }  // namespace
 
-void buildCivicExhaust(BuildContext& c) {
+void buildMiataExhaust(BuildContext& c) {
     const Datums& d = c.d;
     const v10::EngineSpec& s = c.s;
     const v10::Engine& e = c.e;
@@ -68,22 +68,21 @@ void buildCivicExhaust(BuildContext& c) {
     const float r1 = 0.5f * float(s.primaryDia) + kWall, r2 = 0.5f * float(s.primaryDia2) + kWall, rs = 0.5f * float(s.secondaryDia) + kWall, rc = 0.5f * float(s.collectorDia) + kWall, rp = 0.5f * float(s.pipeDia) + kWall;
     const uint32_t cut = kClip;
     const Vec3 lift{0, -0.04f, 0.26f};                           // away from the engine in the exploded view
+    const float hx = -0.050f;                                    // the pairs meet a little behind the middle
     Mesh tubes, beads, flanges, merges, studs;
 
     // --- Primaries. Cylinders 1 and 4 meet, and 2 and 3: they fire half a cycle apart ---
     const float yLen = 0.070f;
     const Vec3 down = normalize({0, -0.995f, 0.10f});
     const float drop = 0.040f - 0.7f * (float(s.primaryLen) - 0.450f);      // longer tubes reach further down, or they would have to coil
-    const Vec3 hub[2] = {{0.036f, drop, 0.238f}, {-0.036f, drop, 0.238f}};
+    const Vec3 hub[2] = {{hx, drop, 0.266f}, {hx, drop, 0.208f}};      // four tubes in a square, as in the real one
     std::vector<RoutedTube> T(4);
     for (int i = 0; i < 4; ++i) {
         RoutedTube& q = T[size_t(i)];
         const int b = i == 0 || i == 3 ? 0 : 1;
         const float gap = r2 * 1.04f;
         q.p0 = d.exFlange + Vec3{d.cylX(i), 0, 0}; q.d0 = d.exDir;
-        // Side by side across the merge; the outer pair comes in behind the inner one
-        q.p1 = hub[b] + (b ? Vec3{i == 1 ? gap : -gap, 0, 0} : Vec3{0, 0.1f * gap, i == 0 ? gap : -gap}); q.d1 = down;
-        if (b == 0) q.p1 = hub[0] + Vec3{i == 0 ? gap : -gap, 0, 0};
+        q.p1 = hub[b] + Vec3{i < 2 ? gap : -gap, 0, 0}; q.d1 = down;
         q.length = float(s.primaryLen) - kInHead; q.radius = r2;
         q.guide = {q.p0 + Vec3{(b ? 0.35f : 0.05f) * (q.p1.x - q.p0.x), -0.030f, 0.085f}, lerp(q.p0, q.p1, 0.62f) + Vec3{0, 0.020f, 0.055f}};
     }
@@ -104,10 +103,10 @@ void buildCivicExhaust(BuildContext& c) {
     {   // One thick flange across all four ports
         const Vec3 z = d.exDir;
         const Xform w{{1, 0, 0}, normalize(cross(z, {1, 0, 0})), z, d.exFlange};
-        const float hx = d.half - 0.024f;
+        const float ex = d.half - 0.024f;
         std::vector<Vec2> rim;
         for (int q = 0; q < 2; ++q) for (int k = 0; k <= 48; ++k) {      // waisted between the ports
-            const float x = mixf(-hx, hx, float(q ? 48 - k : k) / 48), y = 0.0245f + 0.0055f * std::cos(2 * kPiF * (x / d.pitch - 0.5f));
+            const float x = mixf(-ex, ex, float(q ? 48 - k : k) / 48), y = 0.0245f + 0.0055f * std::cos(2 * kPiF * (x / d.pitch - 0.5f));
             rim.push_back({x, q ? y : -y});
         }
         std::vector<std::vector<Vec2>> holes;
@@ -116,14 +115,15 @@ void buildCivicExhaust(BuildContext& c) {
         f.bind(kFieldGas, c.cells(e.iPrimary[1], 0, 1, kInHead, kInHead + 0.001f));
         flanges.append(f, w * translate(0, 0, 0.0004f));
         for (int j = 0; j <= d.throws; ++j) {
-            const float x = clampf(d.mainX(j), -hx + 0.014f, hx - 0.014f), y = j & 1 ? 0.0150f : -0.0150f;
+            const float x = clampf(d.mainX(j), -ex + 0.014f, ex - 0.014f), y = j & 1 ? 0.0150f : -0.0150f;
             studs.append(nut(0.0080f).paint(kBrass), w * translate(x, y, 0.0116f) * rotX(kPiF / 2)); studs.append(cylinder(0.0038f, 0.024f, 12).paint(kSteel), w * translate(x, y, 0.003f) * rotX(kPiF / 2));
         }
     }
 
-    // --- Two into one, twice over ---
-    const Vec3 back = normalize({0, -0.06f, 1.0f});
-    const Vec3 last{0, -0.232f, 0.345f};                         // where the secondaries meet
+    // --- Two into one, twice over; the second pair turns to the rear side by side ---
+    const Vec3 back = normalize({-1.0f, -0.03f, -0.05f});
+    const float longer = float(s.secondaryLen) - 0.34f;
+    const Vec3 last{hx - 0.158f - 1.0f * longer, drop - 0.226f - 0.20f * longer, 0.222f};      // where the secondaries meet
     std::vector<RoutedTube> S(2);
     for (int b = 0; b < 2; ++b) {
         std::vector<Vec3> in;
@@ -132,9 +132,9 @@ void buildCivicExhaust(BuildContext& c) {
         m.bind(kFieldGas, c.cells(e.iSecondary[b], 0, yLen, 0, yLen));
         merges.append(m);
         RoutedTube& q = S[size_t(b)];
-        q.p0 = hub[b] + down * yLen; q.d0 = down; q.p1 = last + Vec3{b ? -1.03f * rs : 1.03f * rs, 0, 0}; q.d1 = back;
+        q.p0 = hub[b] + down * yLen; q.d0 = down; q.p1 = last + Vec3{0, 0, b ? -1.03f * rs : 1.03f * rs}; q.d1 = back;
         q.length = float(s.secondaryLen) - yLen; q.radius = rs;
-        q.guide = {q.p0 + Vec3{0, -0.09f, 0.015f}, q.p1 + Vec3{0, 0.010f, -0.09f}};
+        q.guide = {q.p0 + Vec3{-0.015f, -0.09f, 0}, q.p1 + Vec3{0.09f, 0.015f, 0}};
     }
     o.points = 34; o.iterations = 1600; o.straight = 0.020f;
     route(S, o);
@@ -156,18 +156,18 @@ void buildCivicExhaust(BuildContext& c) {
 
     // --- Pipe under the car, routed to its exact simulated length ---
     std::vector<RoutedTube> P(1);
-    const Vec3 mu = v3(L.muffler), end{mu.x, mu.y, float(L.tip[0].z - s.tipLen)};
+    const Vec3 mu = v3(L.muffler), end{float(L.tip[0].x + s.tipLen), mu.y, mu.z};
     {
         RoutedTube& q = P[0];
-        q.p0 = last + back * lc; q.d0 = {0, 0, 1}; q.p1 = end; q.d1 = {0, 0, 1};
+        q.p0 = last + back * lc; q.d0 = {-1, 0, 0}; q.p1 = end; q.d1 = {-1, 0, 0};
         q.length = float(s.pipeLen) - lc; q.radius = rp;
-        const float y = float(L.subMuffler.y), x = float(L.subMuffler.x);
-        q.guide = {{x, y, 0.95f}, {x, y, 1.95f}, {x + 0.03f, y + 0.03f, 2.15f}, {0.5f * (x + mu.x), y + 0.07f, 2.42f}, {mu.x, y + 0.05f, 2.68f}};
+        const float y = float(L.subMuffler.y), z = float(L.subMuffler.z), axle = float(L.rearDiff.x);
+        q.guide = {{-0.90f, y, 0.16f}, {-1.12f, y, z}, {-1.55f, y, z}, {axle + 0.26f, y, 0.18f}, {axle, y, 0.26f}, {axle - 0.20f, 0.5f * (y + mu.y), mu.z - 0.02f}};
         o = RouterOptions(); o.points = 80; o.iterations = 2600; o.straight = 0.48f;
-        o.push = [&](Vec3 p, float r) {
+        o.push = [&, y, z, axle](Vec3 p, float r) {
             Vec3 v;
-            if (p.z > 0.85f && p.z < 2.1f) v = Vec3{(x - p.x) * 0.05f, (y - p.y) * 0.05f, 0};                    // straight through the tunnel
-            if (std::fabs(p.z - 2.55f) < 0.14f) v.y += (y + 0.07f - p.y) * 0.05f;                                          // up a little past the rear axle
+            if (p.x < -1.05f && p.x > -1.60f) v = Vec3{0, (y - p.y) * 0.05f, (z - p.z) * 0.05f};                    // straight through the tunnel
+            if (std::fabs(p.x - axle) < 0.15f) { v.y += (y - p.y) * 0.05f; if (p.z < 0.24f) v.z += (0.24f - p.z) * 0.1f; }     // under the drive shaft, past the differential
             if (p.y < float(L.floorY) + 0.18f + r) v.y += float(L.floorY) + 0.18f + r - p.y;
             return v;
         };
@@ -186,7 +186,7 @@ void buildCivicExhaust(BuildContext& c) {
     Mesh hw;
     for (float x : {f0, f1}) hw.append(tube(rc + 0.0058f, rc + 0.0002f, 0.0140f, 44, 0.0006f).paint(kStainless), path.frame(x) * translate(0, -0.0070f, 0));
     a.part("flexible joint", std::move(flex), gExhaust, cut, cThin);
-    for (float x : {arc(0.12), arc(0.95), arc(s.mufStart - 0.16)}) {          // two-bolt flanges with their gaskets
+    for (float x : {arc(0.12), arc(0.78), arc(s.mufStart - 0.10)}) {          // two-bolt flanges with their gaskets
         const Xform f = path.frame(x);
         const float r = x < w0 ? rc : rp;
         std::vector<Vec2> rim, hole;
@@ -195,11 +195,11 @@ void buildCivicExhaust(BuildContext& c) {
         hw.append(pl, f * translate(0, 0.0008f, 0)); hw.append(pl, f * translate(0, -0.0098f, 0));
         for (int k = -1; k < 2; k += 2) { hw.append(hexBolt(0.0085f).paint(kSteel), f * translate(float(k) * (r + 0.0205f), 0.0098f, 0)); hw.append(nut(0.0085f).paint(kSteel), f * translate(float(k) * (r + 0.0205f), -0.0098f, 0) * rotX(kPiF)); }
     }
-    for (double x : {s.flexEnd, s.flexEnd + 0.06, 0.95 + 0.60, 2.05, 2.45}) hw.append(bead(x < s.flexEnd + 0.01 ? rc : rp, 0.0015f), path.frame(arc(x)));
+    for (double x : {s.flexEnd, s.flexEnd + 0.06, 1.50, 1.80}) hw.append(bead(x < s.flexEnd + 0.01 ? rc : rp, 0.0015f), path.frame(arc(x)));
     {   // Oxygen sensor just behind the collector
-        const Xform f = path.frame(arc(0.155)); const Vec3 n = normalize(Vec3{0.5f, 0.85f, 0});
+        const Xform f = path.frame(arc(0.155)); const Vec3 n = normalize(Vec3{0, 0.85f, 0.5f});
         hw.append(lathe({{0, 0}, {0.0095f, 0}, {0.0095f, 0.007f}, {0.0070f, 0.008f}, {0.0070f, 0.036f}, {0.0045f, 0.040f}, {0.0045f, 0.050f}, {0, 0.050f}}, 20).paint(kSteel), alignY(f.T + n * (rc - 0.001f), n));
-        hw.append(sweep(spline({f.T + n * (rc + 0.048f), f.T + n * (rc + 0.085f), f.T + n * (rc + 0.10f) + Vec3{0.05f, 0.05f, 0}, f.T + Vec3{0.16f, 0.20f, -0.02f}}), [](float) { return 0.0024f; }, 0, 8).paint(kRubber));
+        hw.append(sweep(spline({f.T + n * (rc + 0.048f), f.T + n * (rc + 0.085f), f.T + n * (rc + 0.10f) + Vec3{0, 0.05f, 0.05f}, f.T + Vec3{0.02f, 0.20f, 0.16f}}), [](float) { return 0.0024f; }, 0, 8).paint(kRubber));
     }
     a.part("exhaust hardware", std::move(hw), gExhaust, cut);
 
@@ -228,7 +228,7 @@ void buildCivicExhaust(BuildContext& c) {
     const Xform mid = can(s.mufStart, s.mufLen, s.mufVol, e.iMufA, 3, true);
     a.part("resonator and muffler", std::move(cans), gExhaust, cut, cThin).fit = Fit::Stock;
     const float hang = mu.y + 0.150f;
-    for (int k = -1; k < 2; k += 2) { const Vec3 p = mid.T + Vec3{0.075f, 0.055f, float(k) * 0.130f}; canHw.append(sweep(bentTube({p, {p.x, hang, p.z}, {p.x + 0.055f, hang, p.z}}, 0.014f), [](float) { return 0.0055f; }, 0, 12).paint(kSteel)); }
+    for (int k = -1; k < 2; k += 2) { const Vec3 p = mid.T + Vec3{float(k) * 0.130f, 0.055f, 0.075f}; canHw.append(sweep(bentTube({p, {p.x, hang, p.z}, {p.x, hang, p.z + 0.055f}}, 0.014f), [](float) { return 0.0055f; }, 0, 12).paint(kSteel)); }
     a.part("can hardware", std::move(canHw), gExhaust, cut).fit = Fit::Stock;
 
     // --- Outlet ---
@@ -242,22 +242,22 @@ void buildCivicExhaust(BuildContext& c) {
         a.openTail = tp.len;
     }
     Mesh hang2;
-    for (float x : {arc(1.60), arc(2.42)}) { const Vec3 p = path.at(x) + Vec3{0, rp - 0.001f, 0}; hang2.append(sweep(bentTube({p, p + Vec3{0, 0.060f, 0}, p + Vec3{0.060f, 0.060f, 0}}, 0.014f), [](float) { return 0.0055f; }, 0, 12).paint(kSteel)); }
+    for (float x : {arc(1.45), arc(2.06)}) { const Vec3 p = path.at(x) + Vec3{0, rp - 0.001f, 0}; hang2.append(sweep(bentTube({p, p + Vec3{0, 0.050f, 0}, p + Vec3{0, 0.050f, 0.060f}}, 0.014f), [](float) { return 0.0055f; }, 0, 12).paint(kSteel)); }
     a.part("exhaust hangers", std::move(hang2), gExhaust, cut);
 
     // --- What carries it on display: low frames under the pipe, and a gallows for the muffler, which hangs as it does in the car ---
     Stand st{{}, float(L.floorY)};
-    for (float x : {arc(0.86), arc(1.78)}) {
+    for (float x : {arc(0.84), arc(1.62)}) {
         const Vec3 p = path.at(x) - Vec3{0, rp + 0.0150f, 0};
-        st.post(p.x - 0.13f, p.z, p.y); st.post(p.x + 0.13f, p.z, p.y); st.beam(p - Vec3{0.14f, 0, 0}, p + Vec3{0.14f, 0, 0}, 0.0100f);
+        st.post(p.x, p.z - 0.13f, p.y); st.post(p.x, p.z + 0.13f, p.y); st.beam(p - Vec3{0, 0, 0.14f}, p + Vec3{0, 0, 0.14f}, 0.0100f);
         st.m.append(cylinder(0.0200f, 0.0090f, 24, 0.002f).paint(kRubber), translate(p + Vec3{0, 0.0070f, 0}));
     }
-    for (int k = -1; k < 2; k += 2) { const float z = mid.T.z + float(k) * 0.130f; st.post(mu.x + 0.230f, z, hang + 0.010f); st.beam({mu.x + 0.120f, hang, z}, {mu.x + 0.235f, hang, z}, 0.0085f); }
+    for (int k = -1; k < 2; k += 2) { const float x = mid.T.x + float(k) * 0.130f; st.post(x, mu.z + 0.230f, hang + 0.010f); st.beam({x, hang, mu.z + 0.120f}, {x, hang, mu.z + 0.235f}, 0.0085f); }
     a.part("exhaust stand", std::move(st.m), gStand, 0);
     Mesh hooks;                                               // the bare pipe hangs from the same place
     for (int k = -1; k < 2; k += 2) {
         const Vec3 p = path.at(arc(s.mufStart + 0.5 * s.mufLen + k * 0.130)) + Vec3{0, rp - 0.001f, 0};
-        hooks.append(sweep(bentTube({p, {p.x, hang, p.z}, {mu.x + 0.130f, hang, p.z}}, 0.014f), [](float) { return 0.0055f; }, 0, 12).paint(kSteel));
+        hooks.append(sweep(bentTube({p, {p.x, hang, p.z}, {p.x, hang, mu.z + 0.130f}}, 0.014f), [](float) { return 0.0055f; }, 0, 12).paint(kSteel));
     }
     a.part("pipe hooks", std::move(hooks), gExhaust, cut).fit = Fit::Straight;
 }

@@ -56,7 +56,7 @@ struct Vehicle {
         const double G = 9.81, rad = s.tyreRadius;
         double moved = s.mass * accel * s.cgHeight / s.wheelbase;     // accelerating leans on the rear axle
         if (s.wheelies) moved += airDrag * s.cgHeight / s.wheelbase;   // and so does the wind on something as tall and short as a motorcycle
-        double N = s.mass * G * (s.frontDrive ? 1.0 - s.rearWeight : s.rearWeight) + (s.frontDrive ? -moved : moved) + s.downforce * v * v;
+        double N = s.mass * G * s.rearWeight + moved + s.downforce * v * v;
         double front = 1.0;                                 // share of its load at rest that the front wheel still carries
         if (s.wheelies) { front = clampv(1.0 - moved / (s.mass * G * (1.0 - s.rearWeight)), 0.0, 2.0); N = std::min(N, s.mass * G); }
         const double vw = wheel * rad, denom = std::max({std::fabs(v), std::fabs(vw), 2.0});

@@ -227,7 +227,7 @@ Mesh caseMesh(const Datums& d) {
 
 }  // namespace
 
-void buildCivicBlock(BuildContext& c) {
+void buildMiataBlock(BuildContext& c) {
     const Datums& d = c.d;
     const EngineSpec& s = c.s;
     Assembly& a = c.a;

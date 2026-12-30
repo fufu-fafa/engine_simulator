@@ -4,7 +4,7 @@
 // Every dimension the simulator and the geometry generator share.
 //
 // Provenance tags:
-//   [P] published: by the manufacturer (2009 press kit / spec sheet), or for the Civic and the Ducati by whoever is named beside it
+//   [P] published: by the manufacturer (2009 press kit / spec sheet), or for the Miata and the Ducati by whoever is named beside it
 //   [D] derived from published values
 //   [E] engineering estimate: not published, typical for an engine of this class
 //   [F] fitted: not published, found by tools/fit.cpp so that the simulated full-load curve
@@ -17,7 +17,7 @@ constexpr int kMaxBanks = 2;
 constexpr int kMaxThrows = 5;
 constexpr int kMaxTips = 3;
 
-enum class Machine : uint8_t { Lfa, Civic, V4r };      // decides how the pipes are laid out and what the car, or the motorcycle, around them looks like
+enum class Machine : uint8_t { Lfa, Miata, V4r };      // decides how the pipes are laid out and what the car, or the motorcycle, around them looks like
 
 struct ValveSpec {
     double dia;        // head diameter, m (two valves per cylinder)
@@ -44,7 +44,7 @@ struct EcuMap {
     double richRpm;                                 // above this speed extra fuel cools the exhaust
     double idleAir, idleLearn;                      // how far the plates have to open to idle, and how fast that may be learned, against the LFA's ten
 };
-extern const EcuMap kLfaMap, kCivicMap, kV4rMap;    // in ecu.cpp
+extern const EcuMap kLfaMap, kMiataMap, kV4rMap;    // in ecu.cpp
 
 struct EngineSpec {
     Machine machine = Machine::Lfa;
@@ -136,7 +136,7 @@ struct EngineSpec {
     double porousWall = 6000.0;      // [E] flow resistance of the primary inlet's porous duct ([P] that it is porous), Pa s/m
     double tankGive = 1.5e-4;        // [F] how far the surge tank's panels yield to sound, m^3/s per Pa: what they radiate, the air loses
     double tankVoice = 1.0;          // how loud those panels sing, against the LFA's
-    // A single throttle ahead of the plenum instead (Civic only): open-element filter, intake pipe, throttle, plenum
+    // A single throttle ahead of the plenum instead (Miata only): open-element filter, intake pipe, throttle, plenum
     double filterVol = 0.0018, filterDrag = 1500.0;   // [E] m^3 inside the element; Pa s/m^3 through it
     double neckLen = 0.070;          // [E] throttle plate to plenum
     double runnerDia = 0.0450;       // bore of the runner at the head
@@ -164,7 +164,7 @@ struct EngineSpec {
     int tips = 3;                    // [P] outlets with the silencers in place
     int openTips = 0;                // outlets without them; 0 = one for every bank
     double airPump = 4.0e-3;         // [E] secondary air after a cold start, kg/s per bank
-    // Four into two into one (Civic only). The pipe behind it runs through a resonator and a muffler, both packed tubes
+    // Four into two into one (Miata only). The pipe behind it runs through a resonator and a muffler, both packed tubes
     double primaryDia2 = 0, secondaryLen = 0, secondaryDia = 0, collectorDia = 0;
     double flexEnd = 0;              // from the collector's mouth to where the wider pipe begins
     double mufStart = 0, mufLen = 0, mufVol = 0;
@@ -196,7 +196,6 @@ struct EngineSpec {
     double finalDrive = 3.417;       // [P]
     double gears[6] = {3.231, 2.188, 1.609, 1.233, 0.970, 0.795};   // [P]
     double rearWeight = 0.52;        // [P]
-    bool frontDrive = false;
     double wheelbase = 2.605;        // [P] m
     double cgHeight = 0.45;          // [E] m
     double downforce = 0.04;         // [E] on the driven wheels, N per (m/s)^2
@@ -243,25 +242,25 @@ struct EngineSpec {
     double camCentre(bool exhaust) const { return exhaust ? 0.5 * (exPhaseMin + exPhaseMax) : 0.5 * (inPhaseMin + inPhaseMax); }
 };
 
-// Honda K24A2 (2004-08 Acura TSX) in a 1993 Civic CX hatchback: the race car that Dave Pratte, technical editor of
-// Modified Magazine, built and wrote about. The block and the head are stock; what makes the power are the camshafts, the
-// header and an open intake and exhaust. Sources of what is tagged [P], more in the README:
-//   a  Hybrid Racing, "Dave Pratte's K24 EG Hatch": the list of parts, 250 hp at the front wheels on 94 octane
-//   b  his own advertisement on k20a.org, December 2008: 248 hp on a Dynojet, some 2,100 lb without driver, tyres
-//   c  makers' and shops' data for those parts: Skunk2, DC Sports, Hybrid Racing's list of gearboxes
-//   d  Honda's data, and K24 parts measured by members of k20a.org
-inline EngineSpec civicK24() {
+// Honda K24A2 out of a 2004 Acura TSX in a second-generation Mazda Miata (NB, 1998-2005): the track car that Honda-Tech
+// wrote about in "K24-Swapped Mazda Miata on Track!". The engine is as Honda built it; what makes the power are KMiata's
+// intake manifold and header, a cam gear with twice the travel, and a Hondata KPro. Sources of what is tagged [P]:
+//   a  that article: 223 hp and 178 lb-ft at the wheels, 2,060 lb with the interior out
+//   b  KPower (KMiata), who make the parts: planning guide and "K24A2 Miata Installation Guide", January 2022
+//   c  makers' data for the header, and Mazda's for the car
+//   d  Honda's data, and K24 parts measured by members of k20a.org and by MotoIQ
+inline EngineSpec miataK24() {
     EngineSpec s;
-    s.machine = Machine::Civic;
-    s.name = "Honda Civic K24";
-    s.map = &kCivicMap;
+    s.machine = Machine::Miata;
+    s.name = "Mazda Miata K24";
+    s.map = &kMiataMap;
     // Cylinder 1 is at the timing chain. Flat crank: 1 and 4 rise together, half a turn after 2 and 3
     s.cylinders = 4; s.banks = 1; s.throws = 4; s.bankAngle = 0;                          // [P d]
     const int order[4] = {1, 3, 4, 2};                                                    // [P d]
     for (int k = 0; k < kMaxCyl; ++k) s.firingOrder[k] = k < 4 ? order[k] : 0;
     s.bore = 0.0870; s.stroke = 0.0990; s.compression = 10.5;                             // [P d]
-    s.redline = 7800; s.fuelCut = 8200;    // [E] nowhere written down. 27 m/s of piston speed is as far as people take the stock block
-    s.idleRpm = 950;                       // [E]
+    s.redline = 7800; s.fuelCut = 8200;    // [P b] "we generally set the rev limiter to 8200 RPM for track use"
+    s.idleRpm = 1000;                      // [P b] 1,000 to 1,200
     s.rodLength = 0.1520; s.compHeight = 0.0300;                                          // [P d] with half the stroke that is the 231.5 mm deck
     s.borePitch = 0.0940; s.wristDia = 0.0220;                                            // [E]
     s.rodWidth = 0.0200; s.pinDia = 0.0480; s.mainDia = 0.0550;                           // [P d]
@@ -270,7 +269,7 @@ inline EngineSpec civicK24() {
     s.wristMass = 0.090;                   // [P d]
     s.rodMass = 0.558; s.rodSmallFrac = 0.167 / 0.558;                                    // [P d]
     s.inertiaCrank = 0.034;                // [D] from its 17.2 kg
-    s.inertiaFly = 0.075; s.inertiaDamper = 0.0030; s.inertiaFront = 0.0040;              // [E] light flywheel and clutch of a race car
+    s.inertiaFly = 0.075; s.inertiaDamper = 0.0030; s.inertiaFront = 0.0040;              // [E] KMiata's light flywheel, a clutch for the 1.8 Miata
     s.crankStiff = 0.75e6; s.noseStiff = 0.6e6; s.flyStiff = 1.1e6;                       // [E] longer throws than the LFA's
 
     // [E] five main and four rod bearings, one oil pump in the sump, roller rockers, no power steering or air conditioning
@@ -279,71 +278,68 @@ inline EngineSpec civicK24() {
     s.electrics = 260; s.fanPower = 160; s.starterTorque = 125;
     s.oilPump = 7.5e-6; s.oilLeak = 6.5e-12; s.oilJets = 1.9e-7; s.oilGrade = 0.75; s.crankVacuum = 1.5e3;
 
-    // --- Skunk2 Tuner Stage 3 camshafts with their springs and titanium retainers in the stock head ------------------
-    // [P c] 14 mm / 278 degrees and 13 mm / 282 degrees, taken at 1 mm of lift: seat to seat this model's lobe is longer.
-    // Flow coefficients [D]: stock heads pass 285 to 308 and 200 to 207 cfm on the flow bench, at 12.7 mm and 28 inches of
-    // water. That is 0.75 to 0.84 and 0.67 to 0.70 here
-    s.intake = {0.0350, 0.0140, 342.6, 0.088, 45e3, 300.0, 0.840, 2.95, 0.0055};          // [P d] 35 and 30 mm valves
-    s.exhaust = {0.0300, 0.0130, 349.5, 0.082, 45e3, 300.0, 0.700, 2.95, 0.0055};
-    // [E] the small lobes: not published for Stage 3, so those of the same maker's Stage 2, 9.8 and 10.3 mm
-    s.intakeLow = {0.0098, 288.0}; s.exhaustLow = {0.0103, 293.0};
-    s.vtecRpm = 6000;                      // [F] where the two sets pull alike; Skunk2 recommends 5,500 to 6,500, Honda set 6,000
+    // --- Honda's own camshafts ----------------------------------------------------------------------------------------
+    // [P d] MotoIQ measured 210 and 212 degrees at 0.050 inch, 11.45 and 11.5 mm. Flow coefficients [D]: stock heads pass
+    // 285 to 308 and 200 to 207 cfm on the flow bench, at 12.7 mm and 28 inches of water: 0.75 to 0.84 and 0.67 to 0.70 here
+    s.intake = {0.0350, 0.01145, 269.0, 0.088, 40e3, 300.0, 0.840, 2.95, 0.0055};         // [P d] 35 and 30 mm valves
+    s.exhaust = {0.0300, 0.0115, 271.5, 0.082, 40e3, 300.0, 0.700, 2.95, 0.0055};
+    s.intakeLow = {0.0089, 262.0}; s.exhaustLow = {0.0088, 262.0};                        // [E] the small lobes
+    s.vtecRpm = 4500;                      // [E] where a tuner puts it. Honda set 6,000, but with this header the big lobes pull harder long before
     s.intakeAngle = 25.0; s.exhaustAngle = 25.0;                                          // [E]
-    s.inPhaseMin = 85.0; s.inPhaseMax = 135.0;                                            // [E] 50 degrees of phasing, the common swap
-    s.exPhaseMin = s.exPhaseMax = 107.0;   // [P c] fixed
+    s.inPhaseMin = 80.0; s.inPhaseMax = 130.0;                                            // [P b] the 50-degree gear; where it starts is [E]
+    s.exPhaseMin = s.exPhaseMax = 113.0;   // [E] fixed
 
-    // --- Intake: Vibrant cold air intake. Nobody names the manifold. The TSX's own has 310 mm runners of 45 mm bore on a
-    // plenum of 1.65 litres [d]; with that, and all else as here, the power stays a sixth below the published one. This
-    // is a little shorter, with the roomy plenum of an aftermarket manifold
-    s.throttleDia = 0.0600;                // [P d]
-    s.trumpetLen = 0.260;                  // [F] runner
-    s.runnerDia = 0.0450; s.trumpetDia = 0.0480;                                          // [D] at the head, [E] at the plenum
+    // --- Intake: KMiata's manifold with its throttle at the front, a three-inch pipe out past the radiator --------------
+    s.throttleDia = 0.0740;                // [P b]
+    s.trumpetLen = 0.265;                  // [F] runner
+    s.runnerDia = 0.0460; s.trumpetDia = 0.0490;                                          // [F] at the head, [E] at the plenum
     s.portLen = 0.090; s.portDia = 0.0450; // [E]
-    s.plenumVol = 0.0040;                  // [F]
+    s.plenumVol = 0.0042;                  // [F]
     s.plenumLen = 0.360;                   // [E]
-    s.ductLen = 0.62; s.ductDia = 0.0730;  // [F], [E] three-inch pipe
+    s.ductLen = 0.50; s.ductDia = 0.0730;  // [E] "at least 18 inches", [P b] three inches
     s.tankGive = 0; s.tankVoice = 0.12;    // [E] cast aluminium does not sing
     s.secondaryPortRpm = 0; s.airboxVol = 0;
 
-    // --- Exhaust: DC Sports 4-2-1 header, Vibrant three-inch system behind it ----------------------------------------
-    s.primaryDia = 0.0450; s.primaryDia2 = 0.0478;                                        // [P c] 48 stepping to 50.8 mm outside
-    s.secondaryDia = 0.0510; s.collectorDia = 0.0605;                                     // [P c] 54 and 63.5 mm outside
-    s.primaryLen = 0.450; s.secondaryLen = 0.350;                                         // [F] with the 75 mm inside the head; they matter little
-    s.collectorLen = 0.090; s.flexEnd = 0.42;                                             // [E]
-    s.pipeDia = 0.0730; s.tipDia = 0.0730; // [P a] three inches
-    s.pipeLen = 3.12; s.tipLen = 0.14;     // [E] from the collector to behind the muffler
-    s.subStart = 1.05; s.subLen = 0.36; s.subVol = 0.0042;                                // [E] resonator
-    s.mufStart = 2.62; s.mufLen = 0.42; s.mufVol = 0.0100;                                // [E] muffler
+    // --- Exhaust: KMiata's 4-2-1 race header, its three-inch system behind it ------------------------------------------
+    s.primaryDia = s.primaryDia2 = 0.0448; // [P c] 1.88 inches outside
+    s.secondaryDia = 0.0510; s.collectorDia = 0.0605;                                     // [P c] 2.13 and 2.5 inches, opening out to 3
+    s.primaryLen = 0.430; s.secondaryLen = 0.340;                                         // [F] with the 75 mm inside the head
+    s.collectorLen = 0.090; s.flexEnd = 0.42;                                             // [E]; the flexible joint is [P b]
+    s.pipeDia = 0.0730; s.tipDia = 0.0730; // [P b] three inches
+    s.pipeLen = 2.70; s.tipLen = 0.14;     // [E] from the collector to behind the muffler
+    s.subStart = 0.95; s.subLen = 0.36; s.subVol = 0.0042;                                // [E] resonator
+    s.mufStart = 2.22; s.mufLen = 0.40; s.mufVol = 0.0100;                                // [E] muffler
     s.subHoles = 0.30; s.subPacking = 900.0;                                              // [E]
     s.exhaustValveRpm = 0; s.airPump = 0; s.tips = 1;
     s.catLen = 0; s.catStart = 0;
 
-    // --- Cooling and oil: one radiator in the nose, wet sump ----------------------------------------------------------
+    // --- Cooling and oil: an aluminium radiator in the nose, wet sump --------------------------------------------------
     s.radiators = 1; s.radWidth = 0.560; s.radHeight = 0.340; s.radDepth = 0.040;         // [E]
     s.radWater = 1.4e-3; s.ramShare = 0.24; s.waterPump = 3.8e-3; s.hoseVol = 0.45e-3;    // [E]
     s.coolantVol = 0.0062; s.coolantAir = 0.6e-3; s.thermostatOpen = 349.15; s.thermostatFull = 363.15;     // [E]
-    s.oilVol = 0.0046; s.oilFlowRef = 4.2e-4; s.oilCoolMin = 9.0; s.oilCoolMax = 95.0; s.oilWater = 520.0;  // [E]
+    s.oilVol = 0.0066;                     // [P b] seven quarts in KPower's pan
+    s.oilFlowRef = 4.2e-4; s.oilCoolMin = 9.0; s.oilCoolMax = 95.0; s.oilWater = 520.0;   // [E]
 
     // --- Vehicle -------------------------------------------------------------------------------------------------------
-    s.mass = 953.0 + 80.0;                 // [P b] + driver
-    s.cd = s.cdWing = 0.40;                // [E] 0.32 as it left the factory, but here with splitter and rear wing
-    s.frontal = 1.90;                      // [E]
-    s.tyreRadius = 0.302;                  // [D] from the size, 235/40-17 [P b]
-    const double gears[6] = {3.266, 2.130, 1.517, 1.212, 0.972, 0.780};                   // [P a, c] RSX Type S; 4th to 6th from the Integra Type R
+    s.mass = 934.0 + 80.0;                 // [P a] + driver
+    s.cd = s.cdWing = 0.36;                // [P c]
+    s.frontal = 1.71;                      // [E] from 1.68 m of width and 1.23 m of height
+    s.tyreRadius = 0.288;                  // [E] 205/50-15
+    const double gears[6] = {3.760, 2.269, 1.645, 1.257, 1.000, 0.843};                   // [P c] the NB's own six-speed
     for (int k = 0; k < 6; ++k) s.gears[k] = gears[k];
-    s.primaryGear = 1.0; s.finalDrive = 5.062;                                            // [P a] "CRV 5.0"
-    s.frontDrive = true; s.rearWeight = 0.38; s.wheelbase = 2.570; s.cgHeight = 0.46;     // wheelbase [P d], the rest [E]
-    s.downforce = 0.10; s.drivenBrake = 0.68;                                             // [E]
-    s.tyreGrip = 1.40;                     // [E] Toyo R888 [P b]
-    s.wheelInertia = 1.0; s.gearInertia = 0.006; s.driveline = 0.95; s.clutchTorque = 400;                  // [E]
+    s.primaryGear = 1.0; s.finalDrive = 3.909;                                            // [P b] "a 6-speed with a 3.90 or 4.10"
+    s.rearWeight = 0.48; s.wheelbase = 2.270; s.cgHeight = 0.45;                          // wheelbase [P c], the rest [E]
+    s.downforce = 0; s.drivenBrake = 0.32;                                                // [E]
+    s.tyreGrip = 1.30;                     // [E] "sticky tires"
+    s.wheelInertia = 0.85; s.gearInertia = 0.006; s.driveline = 0.92; s.clutchTorque = 380;                 // [E]
     s.shiftTime = 0.35; s.launchRpm = 4500; s.kickdownRpm = 4400; s.quickest = 24000;     // [E] by hand
 
-    // --- Stiff race mounts, balance shafts gone with the stock oil pump [P a] ----------------------------------------------
+    // --- Stiff mounts ------------------------------------------------------------------------------------------------
     s.mountMass = 200;                                                                    // [E]
     const double I[3] = {5.5, 14, 13}, k[3] = {1.6e6, 2.0e6, 1.4e6}, twist[3] = {70e3, 1.6e5, 1.6e5};       // [E]
     for (int j = 0; j < 3; ++j) { s.mountInertia[j] = I[j]; s.mountStiff[j] = k[j]; s.mountTwist[j] = twist[j]; }
     s.blockVoice = 1.6;                    // [E] no sound deadening left
-    s.fuelRON = 98.5;                      // [D] 94 octane by the American pump's reckoning
+    s.fuelRON = 98.0;                      // [E] 93 octane by the American pump's reckoning
     return s;
 }
 
@@ -468,19 +464,16 @@ struct V4rData {
     static constexpr double to200 = 7.09, quarter = 9.95, topSpeed = 319.0;                                       // (e) s, s, km/h
 };
 
-inline EngineSpec specOf(Machine m) { return m == Machine::Civic ? civicK24() : m == Machine::V4r ? panigaleV4R() : EngineSpec{}; }
+inline EngineSpec specOf(Machine m) { return m == Machine::Miata ? miataK24() : m == Machine::V4r ? panigaleV4R() : EngineSpec{}; }
 
-// What is known about the Civic's results, for validation only. Only the power at the wheels was published for this very car.
-struct CivicData {
-    static constexpr double wheelHp = 248.0;               // Dynojet, 94 octane (b); 250 according to (a)
-    // [D] what a chassis dyno shows of the power at the crank. The same engine as it left the factory, rated at 200 hp in the
-    // 2004 TSX and 205 in the 2006 one, was measured by their owners at 177 and 189 (AcuraZine): 0.89 and 0.92
-    static constexpr double wheelShare = 0.90;
-    static constexpr double hp = 745.7;                    // W
-    // Shape of the curve: a stock K24A2 with other camshafts and a 4-2-1 header on a Dynojet, by KPower Industries.
-    // Read off their chart, whose cursor gives the gearing: 79.7 rpm per mph
-    static constexpr double rpm[8] = {3585, 4381, 5178, 5576, 5974, 6771, 7568, 7966};
-    static constexpr double wheel[8] = {110, 132, 163, 190, 205, 222, 233, 232};          // hp
+// What is known about the Miata's results, for validation only. Only the power at the wheels was published for this very car.
+struct MiataData {
+    static constexpr double wheelHp = 223.0, wheelLbft = 178.0;       // on a dynamometer, after tuning (a)
+    // KPower see 220 to 230 hp and 180 lb-ft or more with these parts (b). For a K24 with Honda's camshafts in an S2000, NASA Speed
+    // News gives the speeds as well: 227 hp at about 7,000 rpm and 180 lb-ft at 5,300
+    static constexpr double powerRpm = 7000.0, torqueRpm = 5300.0;
+    static constexpr double wheelShare = 0.88;             // [E] of the power at the crank: gearbox, one hypoid axle, tyres on the rollers
+    static constexpr double hp = 745.7, lbft = 1.3558;     // W, N m
 };
 
 // Published figures of the LFA, used for validation only; the model never reads them.

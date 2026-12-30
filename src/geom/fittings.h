@@ -13,7 +13,7 @@ Path beltRun(const std::vector<std::pair<Vec2, float>>& w, float x);      // rou
 Mesh beltMesh(const Path& run, float halfWidth);               // ribbed belt along such a run
 Mesh pulley(float r, float w, bool ribs);                      // axis +Y, centred
 
-struct Stand {                                                 // the frame of square tube that the Civic's engine is shown on
+struct Stand {                                                 // the frame of square tube that the Miata's engine is shown on
     Mesh m;
     float floorY;
     void beam(Vec3 p, Vec3 q, float w);

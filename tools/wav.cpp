@@ -24,7 +24,7 @@ int main(int argc, char** argv) {
     }
     // All are heard from the same places: behind the outlets and to the right, or in front of the engine
     if (front) pos = {2.6, 1.2, 0.8};
-    if (spec.machine == Machine::Civic) pos = front ? P3{0.8, 1.2, -2.6} : P3{1.6, 0.9, 5.1};
+    if (spec.machine == Machine::Miata) pos = front ? P3{2.6, 1.2, 0.8} : P3{-4.5, 0.9, 1.6};
     if (spec.machine == Machine::V4r) pos = front ? P3{-0.8, 1.0, 2.4} : P3{-1.2, 0.6, -2.2};
     auto e = std::make_unique<Engine>(spec);
     Acoustics ac(e->spec, e->rate);

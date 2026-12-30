@@ -1,9 +1,9 @@
 // Does it sound like the car? Engine orders are measured in step with the crank and compared with what a real LFA
 // does in twelve full pulls of a road recording (see README): one note, the firing rate, with its harmonics and
 // little in between. And nothing may ring that the engine does not drive.
-// There is no recording of the Civic to go by. It has to do what any four-cylinder with even firing does. Nor is there one
+// There is no recording of the Miata to go by. It has to do what any four-cylinder with even firing does. Nor is there one
 // of the Panigale: what has to show in its sound is the pattern that its uneven firing order prescribes.
-// Give it lfa, civic or v4r to test only one of them.
+// Give it lfa, miata or v4r to test only one of them.
 #include <chrono>
 #include <complex>
 #include <cstdio>
@@ -32,10 +32,10 @@ Listener standAt(P3 at, double yaw, double pitch, double dist) {     // the app'
 
 // Where the listener stands: behind the car, and beside the engine
 struct Spot { P3 at; double yaw, pitch, dist; };
-const Spot kLfaRear{{-2.75, 0, 0}, 2.75, 0.28, 2.0}, kLfaSide{{0.10, 0.17, 0}, 0.80, 0.26, 2.25}, kCivicRear{{0.34, -0.10, 3.52}, 1.30, 0.28, 2.0}, kCivicSide{{-0.09, 0.08, -0.09}, -0.74, 0.36, 2.1}, kV4rRear{{0, -0.20, -0.55}, -1.30, 0.28, 2.0}, kV4rSide{{-0.02, 0.10, 0.01}, 2.50, 0.26, 2.1};
+const Spot kLfaRear{{-2.75, 0, 0}, 2.75, 0.28, 2.0}, kLfaSide{{0.10, 0.17, 0}, 0.80, 0.26, 2.25}, kMiataRear{{-2.96, 0.0, 0.34}, 2.87, 0.28, 2.0}, kMiataSide{{0.09, 0.06, -0.09}, -0.90, 0.36, 2.2}, kV4rRear{{0, -0.20, -0.55}, -1.30, 0.28, 2.0}, kV4rSide{{-0.02, 0.10, 0.01}, 2.50, 0.26, 2.1};
 Listener standAt(const Spot& s) { return standAt(s.at, s.yaw, s.pitch, s.dist); }
-const Spot& rear(const EngineSpec& s) { return s.machine == Machine::Civic ? kCivicRear : s.machine == Machine::V4r ? kV4rRear : kLfaRear; }
-const Spot& side(const EngineSpec& s) { return s.machine == Machine::Civic ? kCivicSide : s.machine == Machine::V4r ? kV4rSide : kLfaSide; }
+const Spot& rear(const EngineSpec& s) { return s.machine == Machine::Miata ? kMiataRear : s.machine == Machine::V4r ? kV4rRear : kLfaRear; }
+const Spot& side(const EngineSpec& s) { return s.machine == Machine::Miata ? kMiataSide : s.machine == Machine::V4r ? kV4rSide : kLfaSide; }
 
 std::unique_ptr<Engine> hold(EngineSpec s, double rpm, double pedal, double rate, bool straight = false) {
     s.straightPipe = straight;
@@ -79,7 +79,7 @@ std::array<Profile, 2> orders(const EngineSpec& car, double rpm) {
 }
 
 // Loudest tone that is no multiple of the engine's half-order, dB relative to the whole sound of the tailpipes or inlets;
-// of both together in the others: the Civic's one throttle all but silences the intake when it is nearly shut
+// of both together in the others: the Miata's one throttle all but silences the intake when it is nearly shut
 double strayTone(const EngineSpec& car, double rpm, double pedal, double rate, double& at, bool straight = false) {
     auto e = hold(car, rpm, pedal, rate, straight);
     e->comb.cyclic = 0;
@@ -215,9 +215,9 @@ Start start(const EngineSpec& car) {
     return {20 * std::log10(hit / crank), 100 * high / (low + high)};
 }
 
-// The Civic by itself: one note with its harmonics, no whistle, a straight pipe that is louder, a clean start
-int civicTests() {
-    const EngineSpec car = civicK24();
+// The Miata by itself: one note with its harmonics, no whistle, a straight pipe that is louder, a clean start
+int miataTests() {
+    const EngineSpec car = miataK24();
     const double rpm[4] = {3000, 4500, 6500, 7600};
     struct Quiet { double rpm, pedal, rate; bool straight; double db = 0, at = 0; };
     std::vector<Quiet> quiet;
@@ -234,7 +234,7 @@ int civicTests() {
     });
     int fails = 0;
     const auto say = [&](bool ok, const char* f, auto... a) { fails += !ok; std::printf(ok ? "  PASS " : "  FAIL "); std::printf(f, a...); std::printf("\n"); };
-    const char* where[2] = {"Civic, behind the tailpipe", "Civic, beside the engine"};
+    const char* where[2] = {"Miata, behind the tailpipe", "Miata, beside the engine"};
     for (int g = 0; g < 2; ++g) {
         std::printf("%s\n", where[g]);
         for (int r = 0; r < 4; ++r) {
@@ -368,9 +368,9 @@ int main(int argc, char** argv) {
     const auto t0 = std::chrono::steady_clock::now();
     const std::string only = argc > 1 ? argv[1] : "";
     const EngineSpec lfa;
-    int fails = only.empty() || only == "civic" ? civicTests() : 0;
+    int fails = only.empty() || only == "miata" ? miataTests() : 0;
     if (only.empty() || only == "v4r") fails += v4rTests();
-    if (only == "civic" || only == "v4r") {
+    if (only == "miata" || only == "v4r") {
         std::printf(fails ? "\n%d FAILED" : "\nAll sound tests passed", fails);
         std::printf("  (%.1f s)\n", std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
         return fails ? 1 : 0;

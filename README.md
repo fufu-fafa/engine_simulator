@@ -1,8 +1,8 @@
 # V10 engine simulator
 
 A real-time simulation of a 4.8-litre, 72-degree V10 built to the published specification of the Lexus LFA's
-1LR-GUE, with its intake, exhaust, cooling, oil and drivetrain. A second program, `k24sim`, does the same for a 1993 Honda
-Civic with a K24 in it, after a [race car that really was built](#the-civic), and a third, `v4rsim`, for the desmodromic V4 of
+1LR-GUE, with its intake, exhaust, cooling, oil and drivetrain. A second program, `k24sim`, does the same for a Mazda
+Miata with a Honda K24 in it, after a [track car that really was built](#the-miata), and a third, `v4rsim`, for the desmodromic V4 of
 the [Ducati Panigale V4 R](#the-panigale). Written in C++20. The 3D model, the physics
 and the sound are all generated from one table of dimensions for each machine ([src/core/spec.h](src/core/spec.h)): there are
 no meshes, textures or recordings in this repository.
@@ -16,7 +16,7 @@ brew install cmake sdl3
 cmake -S . -B build
 cmake --build build -j
 ./build/v10sim      # the V10
-./build/k24sim      # the Civic
+./build/k24sim      # the Miata
 ./build/v4rsim      # the Panigale V4 R
 ```
 
@@ -49,10 +49,10 @@ Things worth trying:
 | Mechanics | Exact crank-slider motion, eight-mass torsional crankshaft, valves on springs that can float, friction from oil viscosity, engine rocking on its mounts |
 | Fuel and control | Port injection with wall film, lambda and combustion-phasing feedback, knock control, dual variable cam timing, idle control, limiter, intake and muffler flaps |
 | Heat | Coolant circuit with pump, wax thermostat, pressure cap and boiling; two radiators resolved on a grid; oil circuit; wall temperature along every exhaust pipe |
-| Car | Clutch, gearbox, front or rear drive, tyre slip, drag, load transfer, launch and traction control |
+| Car | Clutch, gearbox, tyre slip, drag, load transfer, launch and traction control |
 | Sound | Each opening radiates as a monopole driven by the simulated flow, plus surge-tank panels, block and valve noise, heard from the camera's position |
 
-The numbers are the V10's. The Civic has 22 pipes and chambers (326 cells) and seven masses on its crank. Its one throttle
+The numbers are the V10's. The Miata has 22 pipes and chambers (326 cells) and seven masses on its crank. Its one throttle
 feeds a plenum, so its engine management goes by the pressure in there; its valves have two sets of lobes; and its header
 joins four pipes into two and two into one.
 
@@ -124,38 +124,39 @@ speakers can play. *Volume leveler* under *Sound* switches it off.
 Coasting down in gear, straight pipes swell and fade as the revs fall: the pulses pass through the resonances of the open
 pipe, which lie higher the hotter its gas is.
 
-### The Civic
+### The Miata
 
-Dave Pratte, technical editor of *Modified Magazine*, put a K24A2 from an Acura TSX into a 1993 Civic CX hatchback, raced
-it and wrote about it. What is known of the car:
+A K24A2 out of a 2004 Acura TSX in a second-generation Mazda Miata (NB), after a track car that Honda-Tech wrote about. It uses
+the parts of KMiata (now KPower), who sell this swap and publish a good deal about it. What is known:
 
-- block and cylinder head as Honda made them; Skunk2 Tuner Stage 3 camshafts, valve springs and retainers; Hondata KPro
-- Vibrant cold air intake and three-inch exhaust, DC Sports 4-2-1 header, 94 octane fuel
-- RSX Type S gearbox with 4th, 5th and 6th gear of the Japanese Integra Type R, final drive of a CR-V, limited-slip
-  differential; 235/40-17 tyres; about 2,100 lb without the driver
-- **248 hp at the front wheels** on a Dynojet
+- the engine is as Honda made it; KMiata intake manifold, cam gear and header; Hondata KPro
+- **223 hp and 178 lb-ft at the wheels**, 2,060 lb with the interior out
+- from KPower: 74 mm throttle, cam gear with 50 degrees of travel, three-inch intake pipe of at least 18 inches with its filter
+  behind the left headlight, three-inch exhaust, limiter at 8,200 rpm for the track, a Miata gearbox, 3.9 or 4.1 final drive
+- the header is a 4-2-1 of 1.88, 2.13 and 2.5-inch tube
 
-Not known are its torque, its rev limit, its intake manifold and the lengths of its header's pipes.
+The engine stands lengthwise, intake on the left, exhaust on the right. Behind it are the Miata's six-speed gearbox, a propeller
+shaft, the differential, and the aluminium frame that ties gearbox and differential together.
 
 | | Published | Simulated |
 | --- | --- | --- |
-| Power at the wheels | 248 hp | 240 hp (199 kW at the crank, near 7,900 rpm) |
+| Power at the wheels | 223 hp | 217 hp (184 kW at the crank, near 7,700 rpm) |
+| Torque at the wheels | 178 lb-ft | 170 lb-ft (261 N m at the crank) |
 | Engine as Honda built it: torque at 4,500 rpm | 225 N m | 230 N m |
-| Engine as Honda built it: power at 6,800 rpm | 149 kW (200 hp) | 147 kW |
+| Engine as Honda built it: power at 6,800 rpm | 149 kW (200 hp) | 148 kW |
 
-The last two rows are the better test, since nothing was fitted to them: Honda's camshafts, manifold and compression go
-in, Honda's figures come out. For the race car the length of the intake runners and pipe, the size of the plenum and the
-header's lengths were fitted to the 248 hp, as nobody wrote them down; the engine still falls 3 % short, and was left there
-rather than given dimensions that no such part has. A chassis dyno reads less than the crank gives. The share used here, 90 %,
-comes from two stock TSXs that owners put on one: 177 and 189 hp of 200 and 205.
+The last two rows are the better test, since nothing was fitted to them. For the swapped engine the length and bore of the intake
+runners, the plenum and the header's lengths were fitted, as nobody publishes them. It still falls 3 % short in power and 5 % in
+torque, and was left there rather than given dimensions that no such part has. Both comparisons rest on the share of the crank's
+power that reaches the rollers, 88 %, which is an estimate. A K24 with these camshafts is said to peak at about 7,000 rpm on the
+dynamometer; this one holds on some 700 rpm longer.
 
-What follows from the rest of the car, with no published figure to hold it against: 0 to 100 km/h in 5.2 s, held back by the
-front tyres; a quarter mile in 13.2 s; 229 km/h, where sixth gear meets the limiter. The limiter itself, at 8,200 rpm, is an
-estimate from what people ask of the stock block. The shape of the power curve strays from that of another tuned K24A2 by up
-to 12 % of peak power, most of all where VTEC changes over.
+Not known of this car, and assumed: its gearbox and final drive (the NB's six-speed and 3.909), its tyres (205/50-15), the
+weight on its rear axle (48 %) and where VTEC changes over (4,500 rpm). With them, and with no published figure to hold it against:
+0 to 100 km/h in 4.8 s, a quarter mile in 12.9 s, 260 km/h.
 
-Straight-piped, it gains nothing: 196 kW against 198 at steady full load. A three-inch pipe with two silencers that are only
-packed tubes was never in the way. It is up to 8 dB louder, 127 dB two metres behind the tailpipe against 119.
+Straight-piped, it gains nothing. A three-inch pipe with two silencers that are only packed tubes was never in the way. It is up to
+8 dB louder, 127 dB two metres behind the tailpipe against 119.
 
 There was no recording of this car to compare its sound with. The tests only ask for what any four-cylinder with even
 firing must do.
@@ -206,7 +207,7 @@ Known simplifications: gas flow is one-dimensional, so there is no swirl or tumb
 zones, not a resolved flame; metal temperatures are lumped except along the exhaust; the castings are
 original shapes drawn around the published layout, not measurements of the real parts. The firing order
 (1-2-3-4-7-8-9-10-5-6) comes from a secondary source, not from the maker; it does fit a common-pin
-72-degree crank exactly. The Civic's engine management is this program's own, not the maps of the real car, and its gears are
+72-degree crank exactly. The Miata's engine management is this program's own, not the maps of the real car, and its gears are
 changed by the same robot as the LFA's, only slower.
 
 ## Layout
@@ -216,17 +217,17 @@ src/core     physics, no graphics dependency
 src/geom     procedural geometry: signed-distance castings, sweeps, pipe routing
 src/render   OpenGL 4.1 renderer
 src/app      window, panels, simulation thread, audio
-tools        dyno, cam and throttle calibration, parameter fitting, WAV and screenshot rendering; -car civic or -car v4r for the others
+tools        dyno, cam and throttle calibration, parameter fitting, WAV and screenshot rendering; -car miata or -car v4r for the others
 tests        solver, engine, geometry, sound and robustness checks
 ```
 
-A fourth engine would need: a function like `civicK24()` in `src/core/spec.h` with its dimensions; an `EcuMap` in
+A fourth engine would need: a function like `miataK24()` in `src/core/spec.h` with its dimensions; an `EcuMap` in
 `src/core/ecu.cpp`, filled in with `tools/calibrate` (cam timing) and `tools/airmap` (air); a branch in
 `Engine::build` if its pipes are laid out differently, and one in `src/core/layout.h` for where things are; the castings and
 pipes in `src/geom`, where crank, pistons, valve gear and chains already follow the spec; and a program of its own in
 `CMakeLists.txt`, three lines like those of `k24sim`.
 
-On an M1 MacBook Air the full solver takes about 70 % of one core at 60 frames a second, the Civic's and the Panigale's about half of that. If the processor becomes too
+On an M1 MacBook Air the full solver takes about 70 % of one core at 60 frames a second, the Miata's and the Panigale's about half of that. If the processor becomes too
 busy or too hot to keep up, the solver drops to 32,000 steps a second in mid-run, carrying the whole state over
 (*Solver* in the left panel). Torque stays within about 1 %.
 
@@ -237,13 +238,13 @@ Specification: [Lexus press kit, 2009](https://prensa.lexusauto.es/wp-content/up
 [Wikipedia](https://en.wikipedia.org/wiki/Lexus_LFA). Firing order: [video demonstration](https://youtube.com/watch?v=o5eyOmf_NjU). Sound:
 [road recording by Fastrmedia](https://www.youtube.com/watch?v=L7J_1MdjLqE), measured only; none of it is included here.
 
-The Civic, by Dave Pratte and others: [his car at Virginia International
-Raceway](https://www.hybrid-racing.com/blogs/hybrid-racing/dave-pratte-s-k24-eg-hatch-rippin-tec-at-virginia-international-raceway) and
-[his guest article](https://www.hybrid-racing.com/blogs/hybrid-racing/guest-blog-dave-pratte-from-modified-mag) at Hybrid Racing,
-[his advertisement](https://www.k20a.org/threads/fs-modified-mag-k24-eg-race-car.52564/) on k20a.org. Its parts:
-[Skunk2 camshafts](https://skunk2.com/tuner-stage-3-camshaft-k-series-305-05-0230.html),
-[DC Sports header](https://www.kseriesparts.com/DCS-HDR-01-16.html),
-[K-series gear ratios](https://www.hybrid-racing.com/blogs/hybrid-racing/k-series-transmission-guide). The K24A2:
+The Miata: [K24-Swapped Mazda Miata on Track!](https://honda-tech.com/articles/k24-swapped-mazda-miata-on-track/) at Honda-Tech (read
+through a search engine's summary, as the site turns programs away). KPower's
+[planning guide](https://kpower.industries/pages/build-planning-guide) and
+[installation guide](https://cdn.shopify.com/s/files/1/1109/4350/files/K24A2_Miata_Installation_Guide_-_January_2022_revision-compressed.pdf),
+[its header](https://www.tegiwa.com/products/kpower-kmiata-race-header).
+[A K24 with stock camshafts in an S2000](https://nasaspeed.news/tech/engine/swapping-a-k24-into-a-honda-s2000/), NASA Speed News.
+[Mazda MX-5 NB](https://en.wikipedia.org/wiki/Mazda_MX-5_(NB)), [its gearbox](https://mossmotors.com/miata-2001). The K24A2:
 [MotoIQ on the cylinder head](https://motoiq.com/extreme-engine-tech-building-the-ultimate-k24-part-1-the-cylinder-head/) and
 [on the TSX](https://motoiq.com/more-power-for-the-apd-acura-tsx-k24-a2-engine/),
 [weights](https://www.k20a.org/threads/wieght-of-oem-piston-rod-of-k20a2-and-k24.23354/) and

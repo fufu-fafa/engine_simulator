@@ -137,17 +137,17 @@ private:
     int add(const char* name, PipeKind k, int bank, int idx, double L, std::vector<AreaKnot> area, double dx, double g, double T, double f, double heat);
     void build();
     void buildLfa();
-    void buildCivic();
+    void buildMiata();
     void buildV4r();
     void coupleLfa();
-    void coupleCivic();
+    void coupleMiata();
     void coupleV4r();
     void gasStep(float h);
     void airLfa(float h);                          // from the open air to the plenum
-    void airCivic(float h);
+    void airMiata(float h);
     void airV4r(float h);
     void exhaustLfa(float h);                      // from the primaries to the open air
-    void exhaustCivic(float h);
+    void exhaustMiata(float h);
     void exhaustV4r(float h);
     CamProfile lobe(const Cylinder& c, bool exhaust) const;      // the one that works the valves now
     void crankStep(double h);
@@ -166,7 +166,7 @@ private:
     float radTip_[kMaxTips]{}, radSn_[2]{}, radSn2_[2]{}, tankMean_ = 101325.0f;
     double k_[kMass - 1]{}, c_[kMass - 1]{};
     int slowCount_ = 0;
-    double plate_ = 0, plateSpeed_ = 0;      // the Civic's one throttle, gliding from one ECU step to the next, and how fast
+    double plate_ = 0, plateSpeed_ = 0;      // the Miata's one throttle, gliding from one ECU step to the next, and how fast
     double friction_[kMaxCyl]{}, fricPistonE_ = 0, fricOilE_ = 0, pistonP_ = 0, oilP_ = 0;
     double dynoI_ = 0;
     // 720-degree accumulators

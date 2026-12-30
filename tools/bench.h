@@ -14,11 +14,11 @@
 namespace bench {
 using namespace v10;
 
-// "lfa", "civic" or "v4r", as every tool takes after -car
+// "lfa", "miata" or "v4r", as every tool takes after -car
 inline EngineSpec carNamed(const char* name) {
-    if (!std::strcmp(name, "civic")) return civicK24();
+    if (!std::strcmp(name, "miata")) return miataK24();
     if (!std::strcmp(name, "v4r")) return panigaleV4R();
-    if (std::strcmp(name, "lfa")) { std::fprintf(stderr, "unknown car %s: lfa, civic or v4r\n", name); std::exit(1); }
+    if (std::strcmp(name, "lfa")) { std::fprintf(stderr, "unknown car %s: lfa, miata or v4r\n", name); std::exit(1); }
     return EngineSpec{};
 }
 

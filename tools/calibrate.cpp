@@ -11,7 +11,7 @@ int main(int argc, char** argv) {
     int threads = 4;
     for (int i = 1; i + 1 < argc; i += 2) if (!std::strcmp(argv[i], "-car")) {
         su.spec = carNamed(argv[i + 1]);
-        if (su.spec.machine == Machine::Civic) { rpms = {1500, 2500, 3500, 4500, 5300, 5800, 6800, 7700}; in = {86, 93, 100, 107, 114, 121}; ex = {su.spec.exPhaseMin}; }
+        if (su.spec.machine == Machine::Miata) { rpms = {1500, 2500, 3500, 4500, 5300, 5800, 6800, 7700}; in = {82, 90, 98, 106, 114, 122}; ex = {su.spec.exPhaseMin}; }
     } else if (!su.option(argv[i], atof(argv[i + 1])) && !std::strcmp(argv[i], "-j")) threads = atoi(argv[i + 1]);
     const size_t N = rpms.size() * in.size() * ex.size();
     std::vector<Result> r(N);

@@ -6,22 +6,22 @@ using namespace geo;
 
 static Camera cam(Vec3 at, float yaw, float pitch, float dist) { Camera c; c.at = at; c.yaw = yaw; c.pitch = pitch; c.dist = dist; return c; }
 
-static const std::vector<Preset>& civicPresets() {      // the front of this car is -Z, its right side +X
+static const std::vector<Preset>& miataPresets() {      // the front of this car is +X, its right side +Z
     static const std::vector<Preset> list = [] {
         std::vector<Preset> p;
         const ViewOptions v;
-        p.push_back({"Whole powertrain", "Powertrain", cam({0.05f, -0.06f, 1.25f}, -0.62f, 0.34f, 4.3f), v});
-        p.push_back({"Engine", "Engine", cam({-0.09f, 0.08f, -0.09f}, -0.74f, 0.36f, 2.1f), v});
+        p.push_back({"Whole powertrain", "Powertrain", cam({-0.95f, -0.10f, 0.0f}, -1.05f, 0.36f, 4.3f), v});
+        p.push_back({"Engine", "Engine", cam({0.09f, 0.06f, -0.09f}, -0.90f, 0.36f, 2.2f), v});
         ViewOptions x = v; x.xray = true;
-        p.push_back({"X-ray", "X-ray", cam({0, 0.15f, 0}, -0.75f, 0.22f, 1.55f), x});
+        p.push_back({"X-ray", "X-ray", cam({0, 0.15f, 0}, 0.75f, 0.22f, 1.55f), x});
         ViewOptions c = v; c.section = true; c.sectionAxis = 0; c.sectionPos = 0.4185f;
         p.push_back({"Cross-section", "Section", cam({0, 0.17f, 0.0f}, 0.12f, 0.08f, 1.35f), c});
         ViewOptions l = v; l.section = true; l.sectionAxis = 1; l.sectionPos = 0.5f;
         p.push_back({"Along the crank", "Crank", cam({0, 0.15f, 0}, 1.46f, 0.04f, 1.30f), l});
-        p.push_back({"Exhaust", "Exhaust", cam({0.05f, -0.10f, 1.55f}, 0.42f, 0.12f, 4.3f), v});
-        p.push_back({"Radiator and intake", "Nose", cam({-0.14f, 0.02f, -0.30f}, -2.02f, 0.30f, 2.0f), v});
+        p.push_back({"Exhaust", "Exhaust", cam({-1.35f, -0.10f, 0.10f}, 1.75f, 0.20f, 4.4f), v});
+        p.push_back({"Radiator and intake", "Nose", cam({0.35f, 0.04f, -0.10f}, -0.45f, 0.32f, 2.2f), v});
         ViewOptions e = v; e.explode = 1;
-        p.push_back({"Exploded", "Exploded", cam({0.0f, 0.16f, 0.0f}, -0.70f, 0.24f, 3.6f), e});
+        p.push_back({"Exploded", "Exploded", cam({-0.55f, 0.10f, 0.0f}, 0.95f, 0.26f, 4.6f), e});
         return p;
     }();
     return list;
@@ -49,7 +49,7 @@ static const std::vector<Preset>& v4rPresets() {        // the front of the bike
 }
 
 const std::vector<Preset>& presets(v10::Machine m) {
-    if (m == v10::Machine::Civic) return civicPresets();
+    if (m == v10::Machine::Miata) return miataPresets();
     if (m == v10::Machine::V4r) return v4rPresets();
     static const std::vector<Preset> list = [] {
         std::vector<Preset> p;
@@ -239,6 +239,7 @@ void Scene::frame(const Snapshot& s, const ViewOptions& v, const Camera& cam, fl
             case Anim::Horn: return p.rest * translate(0, float(spec_.hornRise * s.ecu.intakeFlap), 0);
             case Anim::ClutchHub: return p.rest * rotX(float(std::fmod(hub_ * p.ratio, 2 * v10::kPi)));
             case Anim::Output: return p.rest * rotX(float(std::fmod(out_ * p.ratio, 2 * v10::kPi)));
+            case Anim::Propeller: return p.rest * rotY(float(std::fmod(out_ * p.ratio, 2 * v10::kPi)));
             case Anim::Fan: return p.rest * rotY(float(fanAngle_[p.idx]));
             case Anim::Accessory: return p.rest * rotX(-float(std::fmod(s.theta * p.ratio, 2 * v10::kPi)));
             case Anim::Shaft: return p.rest * rotX(-float(std::fmod(s.theta, 2 * v10::kPi)));

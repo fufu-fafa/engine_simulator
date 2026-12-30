@@ -13,7 +13,7 @@ namespace {
 
 constexpr float kCast = 0.0042f;         // wall of the manifold
 
-// Centreline of one runner from the head's flange, out over the front of the engine and down into the plenum
+// Centreline of one runner from the head's flange, out over the left side of the engine and down into the plenum
 Path runner(const BuildContext& c, int i) {
     const Datums& d = c.d;
     const Vec3 p0 = d.inFlange + Vec3{d.cylX(i), 0, 0}, u = d.inDir;
@@ -45,9 +45,9 @@ Mesh manifoldMesh(const BuildContext& c, const std::vector<Path>& run, const Ple
             if (m == Sdf::Sub) { pts.insert(pts.begin(), p.at(0) - d.inDir * 0.02f); r.insert(r.begin(), r0); }
             f.duct(Sdf::Add, pts, r, m == Sdf::Add ? 0.012f : 0.005f);
         }
-        const Vec3 n{q.c.x - q.half.x, q.c.y + 0.004f, q.c.z};                    // neck towards the throttle, at the gearbox end
-        f.capsule(Sdf::Add, n + Vec3{0.040f, 0, 0}, n + Vec3{-float(c.s.neckLen), 0, 0}, neckR * 1.08f + grow, neckR + grow, 0.012f);
-        if (m == Sdf::Sub) f.cyl(Sdf::Add, n + Vec3{-float(c.s.neckLen) - 0.05f, 0, 0}, n + Vec3{-0.01f, 0, 0}, neckR);
+        const Vec3 n{q.c.x + q.half.x, q.c.y + 0.004f, q.c.z};                    // neck towards the throttle, at the front
+        f.capsule(Sdf::Add, n - Vec3{0.040f, 0, 0}, n + Vec3{float(c.s.neckLen), 0, 0}, neckR * 1.08f + grow, neckR + grow, 0.012f);
+        if (m == Sdf::Sub) f.cyl(Sdf::Add, n + Vec3{0.01f, 0, 0}, n + Vec3{float(c.s.neckLen) + 0.05f, 0, 0}, neckR);
         f.end(m);
         if (m == Sdf::Sub) f.finish(kCastAlu);
     };
@@ -66,10 +66,10 @@ Mesh manifoldMesh(const BuildContext& c, const std::vector<Path>& run, const Ple
         const Vec3 p = run[size_t(i)].at(0.030f), up = normalize(Vec3{0, 0.86f, -0.50f});
         f.cyl(Sdf::Add, p + up * 0.012f, p + up * (r0 + 0.0150f), 0.0115f, 0.0015f, 0.005f);
     }
-    const Vec3 te{q.c.x - q.half.x - float(c.s.neckLen), q.c.y + 0.004f, q.c.z};
-    f.cyl(Sdf::Add, te, te + Vec3{0.0095f, 0, 0}, neckR + 0.0185f, 0.0015f, 0.004f);
+    const Vec3 te{q.c.x + q.half.x + float(c.s.neckLen), q.c.y + 0.004f, q.c.z};
+    f.cyl(Sdf::Add, te - Vec3{0.0095f, 0, 0}, te, neckR + 0.0185f, 0.0015f, 0.004f);
     shape(Sdf::Sub, 0);
-    f.half(Sdf::And, -z, -dot(z, d.inFlange) - 0.0006f).half(Sdf::And, {-1, 0, 0}, -te.x);
+    f.half(Sdf::And, -z, -dot(z, d.inFlange) - 0.0006f).half(Sdf::And, {1, 0, 0}, te.x);
     for (int i = 0; i < d.cylinders; ++i) { const Vec3 p = run[size_t(i)].at(0.030f), up = normalize(Vec3{0, 0.86f, -0.50f}); f.cyl(Sdf::Sub, p, p + up * 0.08f, 0.0070f); }
     Mesh m = meshSdf(f, {0.0023f, 0.00012f, 28, 0.0009f, false});
     flatten(m);
@@ -133,7 +133,7 @@ Mesh pleatedCone(float r0, float r1, float h, int pleats) {      // closed, axis
 
 }  // namespace
 
-void buildCivicIntake(BuildContext& c) {
+void buildMiataIntake(BuildContext& c) {
     const Datums& d = c.d;
     Assembly& a = c.a;
     const v10::EngineSpec& s = c.s;
@@ -142,19 +142,19 @@ void buildCivicIntake(BuildContext& c) {
     const float rt = 0.5f * float(s.throttleDia), r0 = 0.5f * float(s.runnerDia);
     Vec3 mouth = run[0].p.back(); mouth.x = 0;
     const Plenum q = plenumBox(c, mouth);
-    const Vec3 out{-0.02f, 0.10f, -0.26f};                      // forward and up, away from the engine
+    const Vec3 out{0.02f, 0.10f, -0.26f};                       // to the left and up, away from the engine
     a.part("intake manifold", manifoldMesh(c, run, q, rt), gIntake, kClip, cAlu).explode = out;
 
-    // --- Throttle body at the gearbox end of the plenum, bore along the crank ---
-    const Vec3 te{q.c.x - q.half.x - float(s.neckLen), q.c.y + 0.004f, q.c.z};
-    const Xform tb{{0, 0, 1}, {-1, 0, 0}, {0, -1, 0}, te + Vec3{-0.0305f, 0, 0}};      // local y upstream, shaft level with the road
-    a.part("throttle body", throttleBody(rt), gIntake, kClipCross, cAlu).rest = tb; a.parts.back().explode = out + Vec3{-0.10f, 0, 0};
+    // --- Throttle body at the front end of the plenum, bore along the crank ---
+    const Vec3 te{q.c.x + q.half.x + float(s.neckLen), q.c.y + 0.004f, q.c.z};
+    const Xform tb{{0, 1, 0}, {1, 0, 0}, {0, 0, -1}, te + Vec3{0.0305f, 0, 0}};        // local y upstream, shaft upright to pass the belt
+    a.part("throttle body", throttleBody(rt), gIntake, kClipCross, cAlu).rest = tb; a.parts.back().explode = out + Vec3{0.10f, 0, 0};
     {
         Mesh m = cylinder(rt - 0.0002f, 0.0018f, 48, 0.0003f).paint(kBrass).transformed(translate(0, -0.0009f, 0));
         m.append(cylinder(0.0049f, 2 * rt + 0.0440f, 18, 0.0004f).paint(kSteel), alignY({-rt - 0.0240f, 0, 0}, {1, 0, 0}));
         for (int k = -1; k < 2; k += 2) m.append(capScrew(0.0032f).paint(kDarkSteel), translate(float(k) * 0.010f, 0.0040f, 0));
         Part& p = a.part("throttle plate", std::move(m), gIntake, kClipCross, cSteel);
-        p.anim = Anim::Plate; p.rest = tb; p.explode = out + Vec3{-0.10f, 0, 0};
+        p.anim = Anim::Plate; p.rest = tb; p.explode = out + Vec3{0.10f, 0, 0};
     }
 
     // --- Injectors on the runners, fuel rail across them, feed line ---
@@ -185,15 +185,15 @@ void buildCivicIntake(BuildContext& c) {
     a.part("fuel injectors", std::move(injectors), gIntake, kClipCross, cSteel).explode = out + Vec3{0, 0.10f, 0};
     a.part("fuel rail", std::move(rail), gIntake, kClipCross, cSteel).explode = out + Vec3{0, 0.15f, 0};
 
-    // --- Intake pipe, as long as the simulated one, down to the filter behind the front bumper ---
+    // --- Intake pipe, as long as the simulated one, past the radiator to the filter behind the left headlight ---
     std::vector<RoutedTube> T(1);
     const float rp = 0.5f * float(s.ductDia) + 0.0016f;
     {
         RoutedTube& t = T[0];
-        t.p0 = tb.point({0, 0.0340f, 0}); t.d0 = {-1, 0, 0};
-        t.p1 = v3(c.lay.snorkel[0]); t.d1 = normalize({-0.25f, -0.62f, -0.74f});
+        t.p0 = tb.point({0, 0.0340f, 0}); t.d0 = {1, 0, 0};
+        t.p1 = v3(c.lay.snorkel[0]); t.d1 = normalize({0.80f, -0.25f, -0.55f});
         t.length = float(s.ductLen); t.radius = rp;
-        t.guide = {t.p0 + Vec3{-0.13f, 0, 0}, t.p0 + Vec3{-0.21f, -0.02f, -0.07f}};
+        t.guide = {t.p0 + Vec3{0.13f, 0, -0.01f}, t.p1 - t.d1 * 0.12f};
         RouterOptions o; o.points = 40; o.iterations = 1200; o.straight = 0.070f;
         route(T, o);
     }
@@ -201,7 +201,7 @@ void buildCivicIntake(BuildContext& c) {
     const float cuff = 0.050f;
     Mesh pipe = sweep(duct, [&](float x) { return rp + 0.0008f * smoothf(0.012f, 0.0f, std::fabs(x - cuff * 0.5f)); }, 0.0016f, 44, 0.012f, duct.len).paint(kMachined);
     pipe.bind(kFieldGas, c.cells(c.e.iDuct[0], 0, duct.len, s.ductLen, 0));
-    a.part("intake pipe", std::move(pipe), gIntake, kClipCross, cThin).explode = {-0.22f, 0, -0.30f};
+    a.part("intake pipe", std::move(pipe), gIntake, kClipCross, cThin).explode = {0.22f, 0, -0.30f};
     Mesh soft, clamps;
     soft.append(sweep(duct, [&](float x) { return mixf(rt + 0.0120f, rp + 0.0046f, smoothf(0.010f, 0.032f, x)); }, 0.0040f, 44, 0.0f, cuff).paint(kRubber));
     for (float x : {0.008f, cuff - 0.009f}) clamps.append(hoseClamp(mixf(rt + 0.0122f, rp + 0.0048f, smoothf(0.010f, 0.032f, x))), duct.frame(x));
@@ -213,9 +213,9 @@ void buildCivicIntake(BuildContext& c) {
     clamps.append(hoseClamp(rp + 0.0056f), end * translate(0, 0.0110f, 0));
     Mesh filter = pleatedCone(R0, R1, H, 46).transformed(end * translate(0, 0.0480f, 0));
     filter.append(lathe({{0, 0}, {R1 + 0.0030f, 0}, {R1 + 0.0040f, 0.0020f}, {R1 + 0.0040f, 0.0110f}, {R1 - 0.0060f, 0.0190f}, {0.0300f, 0.0230f}, {0, 0.0235f}}, 56).paint(kStainless), end * translate(0, 0.0480f + H, 0));
-    a.part("air filter", std::move(filter), gIntake, kClipCross, cResin).explode = {-0.30f, -0.04f, -0.42f};
-    a.part("intake couplings", std::move(soft), gIntake, kClipCross, cResin).explode = {-0.22f, 0, -0.30f};
-    a.part("hose clamps", std::move(clamps), gIntake, kClipCross, cSteel).explode = {-0.22f, 0, -0.30f};
+    a.part("air filter", std::move(filter), gIntake, kClipCross, cResin).explode = {0.36f, -0.04f, -0.42f};
+    a.part("intake couplings", std::move(soft), gIntake, kClipCross, cResin).explode = {0.22f, 0, -0.30f};
+    a.part("hose clamps", std::move(clamps), gIntake, kClipCross, cSteel).explode = {0.22f, 0, -0.30f};
     Mesh nuts;
     for (int j = 0; j <= d.throws; ++j) {
         const Vec3 z = d.inDir, y = normalize(cross(z, {1, 0, 0}));

@@ -10,7 +10,7 @@ using v10::clampv;
 
 static constexpr float kPi1 = 3.14159265f;
 
-static bool civic(const v10::EngineSpec& s) { return s.machine == v10::Machine::Civic; }
+static bool miata(const v10::EngineSpec& s) { return s.machine == v10::Machine::Miata; }
 static bool bike(const v10::EngineSpec& s) { return s.machine == v10::Machine::V4r; }
 static std::string thousands(double x) { const int n = int(x); return strf("%d,%03d", n / 1000, n % 1000); }
 
@@ -134,9 +134,9 @@ static void controls(HudState& h, SimThread& sim, const Snapshot& s, ImVec2 scr)
     v10::Controls& c = h.sim.ctl;
     beginPanel("controls", {14, 14}, {272, scr.y - 28}, true);
     const float halfW = (ImGui::GetContentRegionAvail().x - 8) / 2;
-    const bool honda = civic(s.spec), ducati = bike(s.spec);
+    const bool honda = miata(s.spec), ducati = bike(s.spec);
     if (ducati) { heading("Ducati Panigale V4 R"); note("The 998 cc homologation special of 2019: desmodromic 90\xC2\xB0 V4, crank turning backwards, 162 kW at 15,250 rpm."); }
-    if (honda) { heading("Honda Civic K24"); note("Dave Pratte's 1993 hatchback, the race car of Modified Magazine: stock K24A2, Skunk2 cams, 4-2-1 header. 248 hp at the wheels."); }
+    if (honda) { heading("Mazda Miata K24"); note("A second-generation Miata with the engine of an Acura TSX: stock K24A2, KMiata manifold and 4-2-1 header. 223 hp at the wheels."); }
     heading("Load on the engine");
     segmented("load", {"Free", "Dyno", "Sweep", "Road"}, &h.load);
     static const v10::LoadMode modes[] = {v10::LoadMode::Neutral, v10::LoadMode::DynoHold, v10::LoadMode::DynoSweep, v10::LoadMode::Road};
@@ -144,7 +144,7 @@ static void controls(HudState& h, SimThread& sim, const Snapshot& s, ImVec2 scr)
     if (h.load == 1) { slider("Hold speed at", &h.dynoRpm, 800, s.spec.holdTop(), "%.0f rpm", 4000); note("The brake holds this speed. Open the throttle to load the engine."); }
     if (h.load == 2) { if (c.mode != v10::LoadMode::DynoSweep || s.sweepDone) { if (button("Run full-load sweep", {-1, 30}, true)) { h.wantSweep = true; h.tab = 2; h.instruments = true; } } else { row("Sweeping at", "%.0f rpm", s.sweepRpm); } note(strf("Full throttle from %s to %s rpm. The result appears under Dyno.", thousands(c.sweepFrom).c_str(), thousands(c.sweepTo).c_str()).c_str()); }
     if (h.load == 3) {
-        row("Speed", "%.0f km/h", s.car.v * 3.6); row("Acceleration", "%.2f g", s.car.accel / 9.81); row(s.spec.frontDrive ? "Front wheel slip" : "Rear wheel slip", "%.1f %%", 100 * s.car.slip);
+        row("Speed", "%.0f km/h", s.car.v * 3.6); row("Acceleration", "%.2f g", s.car.accel / 9.81); row("Rear wheel slip", "%.1f %%", 100 * s.car.slip);
         if (ducati) row("Front wheel", "%s", s.car.wheelie ? "light, power held back" : "on the ground");
         slider("Brake", &c.brake, 0, 1, "%.2f", 0);
         // Shows the pedal where the gearbox has it. Out of gear there is nothing to disconnect, so it is up unless pressed.
@@ -160,7 +160,7 @@ static void controls(HudState& h, SimThread& sim, const Snapshot& s, ImVec2 scr)
 
     heading("Exhaust");
     int ex = h.sim.straightPipe; if (segmented("exhaust", {honda ? "Silenced" : "Stock", "Straight pipe"}, &ex)) h.sim.straightPipe = ex == 1;
-    if (honda) note(h.sim.straightPipe ? "Resonator and muffler are cut out: three metres of open three-inch pipe behind the header. No street would have it." : "Header, resonator and muffler, no catalyst: the car as it raced.");
+    if (honda) note(h.sim.straightPipe ? "Resonator and muffler are cut out: three metres of open three-inch pipe behind the header. No street would have it." : "Header, resonator and muffler, no catalyst: a track car.");
     else if (ducati && h.sim.straightPipe) note("Catalysts and silencer are gone, and one open pipe leads out on the right. Not the racing exhaust Ducati sells, but nearest to it.");
     else if (h.sim.straightPipe) note("Catalysts, sub muffler and silencer are cut out. Each bank breathes through one open pipe: a little more power, and very loud.");
     else { int fl = c.exhaustFlap + 1; note(ducati ? "Exhaust valve" : "Muffler bypass"); if (segmented("flap", {"Automatic", "Closed", "Open"}, &fl)) c.exhaustFlap = fl - 1; }
@@ -174,7 +174,7 @@ static void controls(HudState& h, SimThread& sim, const Snapshot& s, ImVec2 scr)
     slider("Rev limiter", &c.limiter, ducati ? 9000 : 6000, ducati ? 18000 : 14000, "%.0f rpm", s.spec.fuelCut);
     if (ducati) note("500 rpm more in sixth gear, and on the dyno.");
     slider("Cycle-to-cycle variation", &h.sim.cyclic, 0, 0.2, "%.3f", 0.055);
-    int fn = c.fans + 1; ImGui::Dummy({0, 1}); note(s.spec.machine == v10::Machine::Civic ? "Radiator fan" : "Radiator fans"); if (segmented("fans", {"Automatic", "Off", "Full"}, &fn)) c.fans = fn - 1;
+    int fn = c.fans + 1; ImGui::Dummy({0, 1}); note(s.spec.machine == v10::Machine::Miata ? "Radiator fan" : "Radiator fans"); if (segmented("fans", {"Automatic", "Off", "Full"}, &fn)) c.fans = fn - 1;
 
     heading("Surroundings");
     double ta = c.Tamb - 273.15; if (slider("Air temperature", &ta, -20, 45, "%.0f \xC2\xB0""C", 25)) c.Tamb = ta + 273.15;
@@ -207,7 +207,7 @@ static void tabCylinders(HudState& h, const Snapshot& s) {
     ImDrawList* d = ImGui::GetWindowDrawList();
     const int banks = s.spec.banks, throws = s.spec.throws, count = s.spec.cylinders;
     const bool ducati = bike(s.spec);
-    note(ducati ? "Pick a cylinder. 1 and 3 are the front ones, 2 and 4 behind them, as the rider sees them." : banks > 1 ? "Pick a cylinder. Odd numbers are the right bank, front to rear." : "Pick a cylinder. Number 1 is next to the timing chain, on the right of the car.");
+    note(ducati ? "Pick a cylinder. 1 and 3 are the front ones, 2 and 4 behind them, as the rider sees them." : banks > 1 ? "Pick a cylinder. Odd numbers are the right bank, front to rear." : "Pick a cylinder. Number 1 is next to the timing chain, at the front of the car.");
     const float w = ImGui::GetContentRegionAvail().x, q = (w - float(throws - 1) * 6) / float(throws);
     const ImVec2 o = ImGui::GetCursorScreenPos();
     double top = 1e5; for (int i = 0; i < count; ++i) top = std::max(top, s.cyl[i].last.pMax);
@@ -263,7 +263,7 @@ static void tabBreathing(HudState& h, const Snapshot& s) {
     note(strf("Cylinder %d. Pressure waves in tuned pipes push extra air in and pull exhaust out. Slow time down to watch them travel.", i + 1).c_str());
     const auto& sp = s.spec;
     const bool small = sp.vtecRpm > 0 && !s.ecu.vtec;
-    // The Civic's race lobes have long, gentle ramps: what counts as open there is a millimetre of lift, as cam makers have it
+    // The Miata's race lobes have long, gentle ramps: what counts as open there is a millimetre of lift, as cam makers have it
     // Ducati's angles, too, do not count from the seat
     const auto span = [&](double lift, double whole) { if (sp.vtecRpm <= 0 && !sp.desmo) return whole; v10::CamProfile c(v10::Lobe{lift, whole}); double a = 0, y, dy; do { a += 0.5; c.eval(a * v10::kDeg, y, dy); } while (y > (sp.desmo ? 0.0003 : 0.001)); return 2 * a; };
     const double din = small ? span(sp.intakeLow.lift, sp.intakeLow.duration) : span(sp.intake.lift, sp.intake.duration), dex = small ? span(sp.exhaustLow.lift, sp.exhaustLow.duration) : span(sp.exhaust.lift, sp.exhaust.duration);
@@ -290,7 +290,7 @@ static void tabBreathing(HudState& h, const Snapshot& s) {
         double a = 0.8, b = 1.3; for (auto& q : v) { a = std::min(a, double(q.y)); b = std::max(b, double(q.y)); }
         Plot p("expipe", "Along the exhaust, right now", "bar", 170, 0, x, std::floor(a * 10) / 10, std::ceil(b * 5) / 5, "metres from the valve");
         p.line(v, kOrange, 2, false);
-        if (civic(sp)) { p.vline(joint[1], "2 to 1"); p.vline(x1, "2 to 1"); if (!sp.straightPipe) { p.vline(x1 + sp.subStart, "resonator"); p.vline(x1 + sp.mufStart, "muffler"); } }
+        if (miata(sp)) { p.vline(joint[1], "2 to 1"); p.vline(x1, "2 to 1"); if (!sp.straightPipe) { p.vline(x1 + sp.subStart, "resonator"); p.vline(x1 + sp.mufStart, "muffler"); } }
         else if (bike(sp)) { p.vline(joint[1], "2 to 1"); p.vline(x1, "2 to 1"); if (!sp.straightPipe) { p.vline(joint[1] + sp.catStart, "catalyst"); p.vline(x1 + sp.pipeLen, "silencer"); } }
         else { p.vline(x1, "merge"); if (!sp.straightPipe) { p.vline(x1 + sp.catStart, "catalyst"); p.vline(x1 + sp.subStart, "sub muffler"); } }
         if (p.hovered() && !v.empty()) { size_t k = 0; while (k + 1 < v.size() && v[k].x < p.hoverX()) ++k; p.readout({{kOrange, strf("%.3f bar", v[k].y)}}, strf("%.2f m", v[k].x).c_str()); }
@@ -303,8 +303,8 @@ static void tabBreathing(HudState& h, const Snapshot& s) {
         for (int k = 0; k < t.n; ++k) v.push_back({float(x0 + (k + 0.5) * t.dx), float(s.gas[t.o + k][0] * 1e-5)});
         for (int k = 0; k < q.n; ++k) v.push_back({float(x0 + t.def.length + (k + 0.5) * q.dx), float(s.gas[q.o + k][0] * 1e-5)});
         double a = 0.9, b = 1.1; for (auto& z : v) { a = std::min(a, double(z.y)); b = std::max(b, double(z.y)); }
-        Plot p("inpipe", "Along the intake runner, right now", "bar", 150, 0, x0 + t.def.length + q.def.length, std::floor(a * 10) / 10, std::ceil(b * 10) / 10, civic(sp) ? "metres from the plenum" : x0 > 0 ? "metres from the movable horn's mouth" : "metres from the trumpet mouth");
-        p.line(v, kBlue); p.vline(x0 + t.def.length, civic(sp) ? "cylinder head" : "throttle plate");
+        Plot p("inpipe", "Along the intake runner, right now", "bar", 150, 0, x0 + t.def.length + q.def.length, std::floor(a * 10) / 10, std::ceil(b * 10) / 10, miata(sp) ? "metres from the plenum" : x0 > 0 ? "metres from the movable horn's mouth" : "metres from the trumpet mouth");
+        p.line(v, kBlue); p.vline(x0 + t.def.length, miata(sp) ? "cylinder head" : "throttle plate");
         if (x0 > 0) p.vline(x0, s.ecu.intakeFlap > 0.5 ? "gap" : "horn");
     }
     if (sp.hornRpm > 0) row("Movable horns", "%s", s.ecu.intakeFlap > 0.5 ? "raised, short trumpets" : "lowered, long trumpets");
@@ -328,9 +328,9 @@ static void tabDyno(HudState& h, SimThread& sim, const Snapshot& s) {
     const auto pts = sim.dyno();
     if (h.load != 2 || pts.empty()) { if (button("Run full-load sweep", {-1, 30}, pts.empty())) { h.load = 2; h.wantSweep = true; } }
     note("Torque at the flywheel with the engine's own acceleration taken out and the metal at its steady temperature for each speed.");
-    const bool honda = civic(s.spec), ducati = bike(s.spec), open = s.spec.straightPipe;
+    const bool honda = miata(s.spec), ducati = bike(s.spec), open = s.spec.straightPipe;
     using V4 = v10::V4rData;
-    const double share = ducati ? V4::wheelShare : v10::CivicData::wheelShare, top = s.spec.limit();
+    const double share = ducati ? V4::wheelShare : v10::MiataData::wheelShare, top = s.spec.limit();
     std::vector<ImVec2> T, P, Wh; double tm = honda ? 260 : ducati ? 122 : 500, pm = honda ? 205 : ducati ? 176 : 420;
     const v10::DynoPoint *bt = nullptr, *bp = nullptr;
     std::vector<std::array<double, 3>> bin(460, {0, 0, 0});
@@ -350,14 +350,14 @@ static void tabDyno(HudState& h, SimThread& sim, const Snapshot& s) {
     {
         Plot p("pw", "Power", "kW", 200, 1000, top, 0, honda || ducati ? std::ceil(pm * 1.10 / 20) * 20 : std::ceil(pm * 1.12 / 100) * 100, "rpm");
         p.line(P, kAqua, 2, true);
-        if (honda) { p.line(Wh, kYellow, 1.6f); if (stock) p.hline(v10::CivicData::wheelHp * v10::CivicData::hp * 1e-3, nullptr); p.legend({{"crank", kAqua}, {"wheels", kYellow}, {"wheels of the real car", kInk2}}); }
+        if (honda) { p.line(Wh, kYellow, 1.6f); if (stock) p.hline(v10::MiataData::wheelHp * v10::MiataData::hp * 1e-3, nullptr); p.legend({{"crank", kAqua}, {"wheels", kYellow}, {"wheels of the real car", kInk2}}); }
         else if (ducati) { p.line(Wh, kYellow, 1.6f); if (stock) { p.mark(open ? V4::raceRpm : V4::powerRpm, open ? V4::raceKW : V4::powerKW, open ? "racing exhaust 174" : "published 162", 1); if (!open) p.mark(V4::wheelRpm, V4::wheelKW, nullptr, 1); } p.legend({{"crank", kAqua}, {"rear wheel", kYellow}}); }
         else if (stock) p.mark(v10::PublishedData::powerRpm, v10::PublishedData::powerKW, "published 412", 1);
         if (p.hovered()) if (auto* q = near(p.hoverX())) p.readout({{kAqua, strf("%.0f kW", q->power)}}, strf("%.0f rpm", q->rpm).c_str());
     }
     if (bt && bp) {
         row("Peak torque", "%.0f N m at %.0f rpm", bt->torque, bt->rpm); row("Peak power", "%.0f kW (%.0f PS) at %.0f rpm", bp->power, bp->power * 1.35962, bp->rpm);
-        if (honda) row("On a chassis dyno", "%.0f hp (real car: %.0f)", share * bp->power * 1e3 / v10::CivicData::hp, v10::CivicData::wheelHp);
+        if (honda) row("At the rear wheels", "%.0f hp (real car: %.0f)", share * bp->power * 1e3 / v10::MiataData::hp, v10::MiataData::wheelHp);
         if (ducati) row("At the rear wheel", "%.0f kW (Cycle World: %.0f)", share * bp->power, V4::wheelKW);
         row("Best fuel use", "%.0f g/kWh", bestFuel(pts));
     }
@@ -396,14 +396,14 @@ static void tabHeat(HudState& h, const Snapshot& s) {
     row("System pressure", "%.2f bar, boils at %.0f \xC2\xB0""C", t.pressure * 1e-5, t.tsat - 273.15);
     heading("Oil circuit");
     meterRow("Gallery", t.oilGallery - 273.15, 20, 165, 138, 150, "%.0f \xC2\xB0""C");
-    row(civic(s.spec) || bike(s.spec) ? "In the sump" : "Returning to the tank", "%.0f \xC2\xB0""C", t.oilReturn - 273.15);
+    row(miata(s.spec) || bike(s.spec) ? "In the sump" : "Returning to the tank", "%.0f \xC2\xB0""C", t.oilReturn - 273.15);
     row("Flow", "%.0f L/min at %.1f bar", s.oilFlow * 6e4, s.oilPressure * 1e-5);
     row("Viscosity", "%.1f mPa s", 1e3 * t.viscosity(t.oilGallery));
     heading("Metal, hottest cylinder");
     auto mx = [&](const double* a) { return *std::max_element(a, a + s.spec.cylinders) - 273.15; };
     row("Piston crown", "%.0f \xC2\xB0""C", mx(t.piston)); row("Cylinder head", "%.0f \xC2\xB0""C", mx(t.head)); row("Cylinder liner", "%.0f \xC2\xB0""C", mx(t.liner)); row("Exhaust valve", "%.0f \xC2\xB0""C", mx(t.exValve));
     if (!h.pipes.empty()) { double a = 0; for (int i = 0; i < s.spec.cylinders; ++i) { const auto& q = h.pipes[size_t(h.exhaust[i][0])]; for (int k = 0; k < q.n; ++k) a = std::max(a, double(s.gas[q.o + k][3])); } row("Exhaust manifold", "%.0f \xC2\xB0""C", a - 273.15); }
-    if (civic(s.spec)) row("Catalyst", "%s", "none, a race car");
+    if (miata(s.spec)) row("Catalyst", "%s", "none, a track car");
     else if (s.spec.straightPipe) row("Catalysts", "%s", "removed");
     else row("Catalysts", "%.0f / %.0f \xC2\xB0""C", s.catT[0] - 273.15, s.catT[1] - 273.15);
 }
@@ -438,7 +438,7 @@ static void tabSound(HudState& h, SimThread& sim, const Snapshot& s) {
     row("Firing frequency", "%.0f Hz", 0.5 * s.spec.cylinders * s.rpm / 60);
     heading("Loudest sources, one metre away");
     static double lv[4]; const float src[4] = {std::max({std::fabs(s.solo[0]), std::fabs(s.solo[1]), std::fabs(s.solo[2])}), std::max({std::fabs(s.solo[3]), std::fabs(s.solo[4]), std::fabs(s.solo[5])}), std::fabs(s.solo[6]), std::max(std::fabs(s.solo[7]), std::fabs(s.solo[8]))};
-    const bool honda = civic(s.spec);
+    const bool honda = miata(s.spec);
     const char* nm[4] = {honda ? "Tailpipe" : "Tailpipes", honda ? "Intake" : bike(s.spec) ? "Intake and air box" : "Intake and surge tank", "Block and valve gear", honda ? "Radiator fan" : "Radiator fans"};
     for (int k = 0; k < 4; ++k) { lv[k] = std::max(double(src[k]), lv[k] * 0.97); const double db = 20 * std::log10(lv[k] / 1.414 / 20e-6 + 1e-6); meterRow(nm[k], std::max(db, 0.0), 40, 130, 1e9, 1e10, db < 25 ? "silent" : "%.0f dB"); }
     if (!sim.hasAudio()) note("No audio output is available, so the engine runs silently.");
@@ -446,7 +446,7 @@ static void tabSound(HudState& h, SimThread& sim, const Snapshot& s) {
 
 static void tabBuild(HudState& h, const Snapshot& s) {
     v10::EngineSpec& e = h.edit; const v10::EngineSpec d = v10::specOf(e.machine);
-    const bool honda = civic(e), ducati = bike(e);
+    const bool honda = miata(e), ducati = bike(e);
     note("Change the dimensions, then generate. Castings, crank, cams, manifolds and the gas network are all rebuilt from these numbers.");
     auto mm = [](const char* l, double& v, double lo, double hi, double def, const char* f) { double x = v * 1e3; if (slider(l, &x, lo, hi, f, def * 1e3)) v = x * 1e-3; };
     heading("Bottom end");
@@ -474,7 +474,7 @@ static void tabBuild(HudState& h, const Snapshot& s) {
     else if (button("Generate engine", {-1, 32}, true)) h.wantRebuild = true;
     if (button("Back to the original dimensions", {-1, 26})) e = d;
     heading("Provenance");
-    if (honda) note("Published: bore, stroke, rods, 10.5:1, valve sizes, the cams' lift and duration at 1 mm (seat to seat they are longer, as here), header tube sizes, gears, weight, tyres. The runners, plenum and header lengths were fitted to the car's 248 hp at the wheels. The rest is estimated. src/core/spec.h names the source of every figure.");
+    if (honda) note("Published: bore, stroke, rods, 10.5:1, valve sizes, the cams' lift and duration at 0.050 inch (seat to seat they are longer, as here), throttle, header tube sizes, rev limit, gears, weight. The runners, plenum and header lengths were fitted to the car's 223 hp and 178 lb-ft at the wheels. The rest is estimated. src/core/spec.h names the source of every figure.");
     else if (ducati) note("Published: bore, stroke, 14.0:1, rods, valve sizes and angles, throttles, firing order, 16,000 / 16,500 rpm, air box, gears, weight; cam timing and pins of the 1,103 cc engine it is derived from. Ports, trumpets, exhaust and at what lift the timing counts were fitted to Ducati's power and torque. The rest is estimated. src/core/spec.h names the source of every figure.");
     else note("Published: bore, stroke, 72\xC2\xB0 angle, 12.0:1, 9,000 / 9,500 rpm, titanium valves and rods, 3,000 rpm flaps, gear ratios. Everything else is an estimate, or was fitted so the full-load curve matches the published one.");
     (void)s;
@@ -505,7 +505,7 @@ static void viewBar(HudState& h, const Snapshot& s, ImVec2 scr) {
         const float w = (W - 28 - 16) / 2;
         ImGui::BeginChild("l", {w, 56});
         if (h.view.section) {
-            double v = h.view.sectionPos; if (slider(h.view.sectionAxis != 0 ? "Cut position" : civic(s.spec) ? "Cut position, chain to gearbox" : bike(s.spec) ? "Cut position, left to right" : "Cut position, front to rear", &v, 0.02, 0.98, "%.2f", views[size_t(h.preset)].view.sectionPos)) h.view.sectionPos = float(v);
+            double v = h.view.sectionPos; if (slider(h.view.sectionAxis != 0 ? "Cut position" : miata(s.spec) ? "Cut position, chain to gearbox" : bike(s.spec) ? "Cut position, left to right" : "Cut position, front to rear", &v, 0.02, 0.98, "%.2f", views[size_t(h.preset)].view.sectionPos)) h.view.sectionPos = float(v);
         } else { double v = h.view.explode; if (slider("Exploded", &v, 0, 1, "%.2f", 0)) h.view.explode = float(v); }
         ImGui::EndChild(); ImGui::SameLine(0, 16);
         ImGui::BeginChild("r", {w, 56});

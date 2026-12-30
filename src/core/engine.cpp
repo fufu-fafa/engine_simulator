@@ -101,7 +101,7 @@ void Engine::buildLfa() {
 
 // Open filter element -> pipe -> one throttle -> plenum -> runners -> ports; stepped primaries -> two secondaries ->
 // collector -> one wide pipe straight through a resonator and a muffler, both wrapped around holes in its wall -> one outlet
-void Engine::buildCivic() {
+void Engine::buildMiata() {
     const EngineSpec& s = spec;
     const double Ta = ctl.Tamb, Te = 500;
     iClean[0] = add("filter element", PipeKind::Airbox, 0, 1, 0.20, {{0, s.filterVol / 0.20}}, 0.20, 1.4, Ta, 0.01, 0);
@@ -193,7 +193,7 @@ void Engine::coupleLfa() {
 }
 
 // Holes in the wall of the pipe, all the way through the resonator and the muffler
-void Engine::coupleCivic() {
+void Engine::coupleMiata() {
     const EngineSpec& s = spec;
     const Pipe& e = net.pipes[iExh[0]];
     const struct { int id; double start, len; } can[2] = {{iSub, s.subStart, s.subLen}, {iMufA, s.mufStart, s.mufLen}};
@@ -225,7 +225,7 @@ void Engine::coupleV4r() {
 
 std::vector<int> Engine::exhaustPath(int c) const {
     if (spec.machine == Machine::V4r) return {iPrimary[c], iSecondary[cylLayout(spec, c).bank], iExh[0]};
-    if (spec.machine == Machine::Civic) return {iPrimary[c], iSecondary[c == 0 || c == 3 ? 0 : 1], iExh[0]};
+    if (spec.machine == Machine::Miata) return {iPrimary[c], iSecondary[c == 0 || c == 3 ? 0 : 1], iExh[0]};
     return {iPrimary[c], iExh[cylLayout(spec, c).bank]};
 }
 
@@ -242,7 +242,7 @@ void Engine::build() {
     };
     scatter(&Deviation::fuel, 0.020); scatter(&Deviation::burn, 0.055); scatter(&Deviation::inCam, 1.7 * kDeg); scatter(&Deviation::exCam, 1.7 * kDeg);
     std::fill(std::begin(iHorn), std::end(iHorn), -1);
-    if (s.machine == Machine::Civic) buildCivic(); else if (s.machine == Machine::V4r) buildV4r(); else buildLfa();
+    if (s.machine == Machine::Miata) buildMiata(); else if (s.machine == Machine::V4r) buildV4r(); else buildLfa();
     net.finalize(float(ctl.pAmb));
 
     // Runner positions along the surge tank follow the bore pitch.
@@ -253,7 +253,7 @@ void Engine::build() {
         plenumCell[i] = pl.o + clampv(int(x / pl.dx), 0, pl.n - 1);
     }
     filter_.clear(); perf_.clear(); through_.clear();
-    if (s.machine == Machine::Civic) coupleCivic(); else if (s.machine == Machine::V4r) coupleV4r(); else coupleLfa();
+    if (s.machine == Machine::Miata) coupleMiata(); else if (s.machine == Machine::V4r) coupleV4r(); else coupleLfa();
     // Exhaust wall thermal model.
     wallCells.clear(); wallC.clear(); wallExt.clear(); wallCond.clear();
     for (const Pipe& q : net.pipes) {
@@ -369,7 +369,7 @@ void Engine::airLfa(float h) {
     }
 }
 
-void Engine::airCivic(float h) {
+void Engine::airMiata(float h) {
     const float pa = float(ctl.pAmb), Ta = float(ctl.Tamb), ra = pa / (kRgas * Ta);
     // The filter element breathes all round. It fills within a single step, so the pressure that rises in it meanwhile
     // has to be reckoned with
@@ -383,8 +383,7 @@ void Engine::airCivic(float h) {
     const float plate = float(Ecu::plateArea(plate_));
     const EndFlow t = net.connectThrottle(net.right(iDuct[0]), net.left(iDuct[1]), plate);
     src.throttleU = std::fabs(t.mdot) / (1.2f * plate * float(circArea(spec.throttleDia)));
-    const Pipe& pl = net.pipes[iPlenum];
-    net.connectVolume(net.right(iDuct[1]), pl.o + pl.n - 1, 1.0f, 0.4f, 0.0f, h);      // the throttle is at the gearbox end
+    net.connectVolume(net.right(iDuct[1]), net.pipes[iPlenum].o, 1.0f, 0.4f, 0.0f, h);      // the throttle is at the front, before cylinder 1
 }
 
 void Engine::airV4r(float h) {
@@ -437,7 +436,7 @@ void Engine::exhaustLfa(float h) {
     }
 }
 
-void Engine::exhaustCivic(float h) {
+void Engine::exhaustMiata(float h) {
     // Cylinders that fire half a cycle apart share a secondary: neither blows into the other's open valves
     for (int b = 0; b < 2; ++b) {
         const PipeEnd in[2] = {net.right(iPrimary[b ? 1 : 0]), net.right(iPrimary[b ? 2 : 3])};
@@ -488,7 +487,7 @@ void Engine::gasStep(float h) {
     net.fluxes();
     for (int id : chambers_) { net.setWall(net.left(id)); net.setWall(net.right(id)); }
 
-    if (spec.machine == Machine::Civic) airCivic(h); else if (spec.machine == Machine::V4r) airV4r(h); else airLfa(h);
+    if (spec.machine == Machine::Miata) airMiata(h); else if (spec.machine == Machine::V4r) airV4r(h); else airLfa(h);
     const float pa = float(ctl.pAmb);
     const Pipe& pl = net.pipes[iPlenum];
     // The tank's panels feel the pressure along its whole length: waves that slosh from end to end cancel out on them.
@@ -505,7 +504,7 @@ void Engine::gasStep(float h) {
 
     // --- Runners, throttles, valves, fuel ---
     const float plate = float(Ecu::plateArea(ecu.throttle));
-    const bool single = spec.machine == Machine::Civic;       // its one throttle belongs to the air path
+    const bool single = spec.machine == Machine::Miata;       // its one throttle belongs to the air path
     float uth = 0;
     const double tauF = 0.09 + 0.5 * clampv((330.0 - thermal.head[0]) / 60.0, 0.0, 1.0);
     const double X = 0.10 + 0.22 * clampv((330.0 - thermal.head[0]) / 60.0, 0.0, 1.0);
@@ -546,7 +545,7 @@ void Engine::gasStep(float h) {
     }
     if (!single) src.throttleU = uth / spec.cylinders;
 
-    if (spec.machine == Machine::Civic) exhaustCivic(h); else if (spec.machine == Machine::V4r) exhaustV4r(h); else exhaustLfa(h);
+    if (spec.machine == Machine::Miata) exhaustMiata(h); else if (spec.machine == Machine::V4r) exhaustV4r(h); else exhaustLfa(h);
     net.update(h);
 }
 

@@ -63,7 +63,7 @@ struct Datums {
     float camEnd = 0.011f;                             // the last cam bearings sit this far inside the ends of the head
 };
 
-enum class Anim : uint8_t { Static, Crank, Rod, Piston, Valve, Spring, Finger, HighRocker, Closer, Cam, Plate, Horn, Fan, Accessory, Chain, Belt, Shaft, HalfShaft, Flap, Engine, ClutchHub, Output };
+enum class Anim : uint8_t { Static, Crank, Rod, Piston, Valve, Spring, Finger, HighRocker, Closer, Cam, Plate, Horn, Fan, Accessory, Chain, Belt, Shaft, HalfShaft, Flap, Engine, ClutchHub, Output, Propeller };
 
 enum Group : int { gBlock, gHeads, gCovers, gFront, gRotating, gValvetrain, gIntake, gExhaust, gCooling, gOil, gDrive, gStand, gFloor, gGroups };
 
@@ -122,10 +122,10 @@ void buildIntake(BuildContext& c);
 float airCleanerBase(const BuildContext& c);      // height of the underside of the air cleaners, for the stand
 void buildExhaust(BuildContext& c);
 void buildSystems(BuildContext& c);
-void buildCivicBlock(BuildContext& c);
-void buildCivicIntake(BuildContext& c);
-void buildCivicExhaust(BuildContext& c);
-void buildCivicSystems(BuildContext& c);
+void buildMiataBlock(BuildContext& c);
+void buildMiataIntake(BuildContext& c);
+void buildMiataExhaust(BuildContext& c);
+void buildMiataSystems(BuildContext& c);
 void buildV4rRotating(BuildContext& c);
 void buildV4rBlock(BuildContext& c);
 void buildV4rIntake(BuildContext& c);

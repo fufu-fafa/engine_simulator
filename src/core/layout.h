@@ -6,8 +6,9 @@
 // timing chain, so that everything inside the engine is described alike in every car.
 //   LFA: X points forward, Z to the right of the car. Engine front-mid, torque tube above the exhaust pipes, transaxle on
 //   the rear axle, main muffler behind it and one radiator behind each rear wheel, as published.
-//   Civic: the engine lies across the car, timing chain on the right. X points to the right of the car and Z to its rear.
-//   Intake manifold and radiator in front, gearbox to the left, exhaust down behind the engine and back under the floor.
+//   Miata: laid out like the LFA, X forward and Z to the right. Engine lengthwise behind the front axle, its gearbox behind
+//   it, a propeller shaft to the differential between the rear wheels. Intake on the left with the throttle at the front,
+//   header down on the right and the exhaust back under the floor, one radiator in the nose.
 //   Panigale: the engine lies across the bike as well. X points to its left, Z ahead. Front cylinders lean forward, rear
 //   ones back, air box above and between them, exhaust collected behind the sump, one outlet on either side.
 namespace v10 {
@@ -19,11 +20,12 @@ struct Layout {
     double rearAxleX = 0;             // LFA: from the published 2,605 mm wheelbase
     P3 tip[kMaxTips];                 // outlet centres; a stacked trio on the LFA
     P3 out{-1, 0, 0};                 // the way the exhaust leaves them
-    P3 snorkel[2];                    // intake mouths, right / left; the Civic has one
+    P3 snorkel[2];                    // intake mouths, right / left; the Miata has one
     P3 plenum, block;
-    P3 radiator[2];                   // core centres, right / left; the Civic and the Panigale have one
+    P3 radiator[2];                   // core centres, right / left; the Miata and the Panigale have one
     double radiatorYaw = 0.62;        // LFA: cores toe in to face the side scoops, rad
     P3 muffler, subMuffler, oilTank, oilCooler, transaxle;
+    P3 rearDiff{0, 0, 0};             // Miata: differential, on the axis of the rear wheels
     double mufflerDepth = 0, mufflerHeight = 0;      // Panigale: of its silencer, which is as wide as the spec says
     P3 vent;                          // where steam escapes from the coolant tank
 
@@ -47,19 +49,20 @@ struct Layout {
             vent = {-0.160, 0.230, 0.330};
             return;
         }
-        if (s.machine == Machine::Civic) {
-            muffler = {0.34, -0.28, 3.09};      // behind the rear axle, on the right
-            subMuffler = {-0.02, -0.30, 1.55};
-            for (P3& t : tip) t = {muffler.x, muffler.y, muffler.z + 0.5 * s.mufLen + (s.pipeLen - s.mufStart - s.mufLen) + s.tipLen};
-            out = {0, 0, 1};
-            snorkel[0] = snorkel[1] = {-0.585, -0.10, -0.47};
-            plenum = {0, 0.14, -0.27};
+        if (s.machine == Machine::Miata) {
+            const double axle = 0.17 - s.wheelbase;                      // [E] the front axle runs under cylinders 1 and 2
+            muffler = {axle - 0.445, -0.17, 0.34};                       // behind the rear axle, on the right
+            subMuffler = {-1.32, -0.20, 0.10};
+            for (P3& t : tip) t = {muffler.x - 0.5 * s.mufLen - (s.pipeLen - s.mufStart - s.mufLen) - s.tipLen, muffler.y, muffler.z};
+            snorkel[0] = snorkel[1] = {0.70, 0.0, -0.43};
+            plenum = {0, 0.10, -0.24};
             block = {0, 0.12, 0};
-            radiator[0] = radiator[1] = {0.03, 0.05, -0.55};
+            radiator[0] = radiator[1] = {0.57, 0.05, 0.03};
             oilTank = {0, -0.13, 0};
             oilCooler = {0.09, 0.02, 0.17};
-            transaxle = {-0.38, -0.045, 0.165};  // differential, on the axis of the front wheels
-            vent = {-0.62, 0.32, 0.02};
+            transaxle = {-0.98, -0.012, 0};      // where the gearbox ends and the propeller shaft begins
+            rearDiff = {axle, -0.035, 0};
+            vent = {0.36, 0.26, 0.36};
             return;
         }
         rearAxleX = 0.45 - s.wheelbase;

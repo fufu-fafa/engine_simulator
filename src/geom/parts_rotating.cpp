@@ -47,7 +47,7 @@ static Mesh crankMesh(const Datums& d, const EngineSpec& s) {   // drawn at thet
 }
 
 Mesh rodMesh(const Datums& d, const EngineSpec& s) {   // big end at the origin, small end at +Y, crank axis along x
-    const Mat metal = s.machine == Machine::Civic ? kDarkSteel : kTitanium;
+    const Mat metal = s.machine == Machine::Miata ? kDarkSteel : kTitanium;
     Sdf f(metal, kMachined);
     const float rb = float(s.pinDia) * 0.5f, rs = float(s.wristDia) * 0.5f, L = d.L, w = 0.5f * d.rodW - 0.0003f;
     f.cyl(Sdf::Add, {-w, 0, 0}, {w, 0, 0}, rb + 0.0088f, 0.0015f);
