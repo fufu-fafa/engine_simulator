@@ -20,6 +20,8 @@ struct Vehicle {
     double wing = 0;                    // rear wing, 0 retracted .. 1 raised
     double traction = 1;                // share of torque the slip controller allows
     bool staged = false;                // held on the brake, ready to launch
+    double airDrag = 0;                 // N, rolling resistance included
+    bool wheelie = false;               // the front wheel all but off the ground
     bool launching = false;             // pulling away: grip is metered with the clutch, engine held at launch speed
     double shiftTime = 0.20;            // s a gear change takes; as given in the spec
 
@@ -35,10 +37,10 @@ struct Vehicle {
         const double i = ratio(s), wg = wheel * i;
         // Clutch: opens for a shift, otherwise closes with engine speed so the car can pull away.
         double want = gear == 0 ? 0.0 : 1.0;
-        if (gear > 0 && wg < 1500 * kRpm && !manualClutch) {
-            const double bite = 1150 + 2700 * pedal;                      // slip the clutch around this speed
+        if (gear > 0 && wg < s.gripRpm * kRpm && !manualClutch) {
+            const double bite = s.biteRpm + s.biteRise * pedal;           // slip the clutch around this speed
             want = clampv((engineW / kRpm - 0.72 * bite) / (0.40 * bite), 0.0, 1.0);
-            if (pedal < 0.02 && wg < 1050 * kRpm) want = 0.0;
+            if (pedal < 0.02 && wg < s.dragRpm * kRpm) want = 0.0;
         }
         if (shifting()) want = std::min(want, shiftT < 0.30 * shiftTime ? 0.0 : clampv((shiftT / shiftTime - 0.50) / 0.5, 0.0, 1.0));
         staged = !manualClutch && gear == 1 && brake > 0.4 && pedal > 0.4 && v < 1.0;         // brake and throttle together: hold at launch speed
@@ -51,21 +53,28 @@ struct Vehicle {
         const double cap = s.clutchTorque * clutch * (launching ? traction : 1.0);
         clutchTorque = clampv(220.0 * (engineW - wg), -cap, cap);
         // Tyre force from longitudinal slip.
-        const double G = 9.81, rad = s.tyreRadius, moved = s.mass * accel * s.cgHeight / s.wheelbase;     // accelerating leans on the rear axle
-        const double N = s.mass * G * (s.frontDrive ? 1.0 - s.rearWeight : s.rearWeight) + (s.frontDrive ? -moved : moved) + s.downforce * v * v;
+        const double G = 9.81, rad = s.tyreRadius;
+        double moved = s.mass * accel * s.cgHeight / s.wheelbase;     // accelerating leans on the rear axle
+        if (s.wheelies) moved += airDrag * s.cgHeight / s.wheelbase;   // and so does the wind on something as tall and short as a motorcycle
+        double N = s.mass * G * (s.frontDrive ? 1.0 - s.rearWeight : s.rearWeight) + (s.frontDrive ? -moved : moved) + s.downforce * v * v;
+        double front = 1.0;                                 // share of its load at rest that the front wheel still carries
+        if (s.wheelies) { front = clampv(1.0 - moved / (s.mass * G * (1.0 - s.rearWeight)), 0.0, 2.0); N = std::min(N, s.mass * G); }
         const double vw = wheel * rad, denom = std::max({std::fabs(v), std::fabs(vw), 2.0});
         slip = (vw - v) / denom;
         const double Fx = s.tyreGrip * std::max(0.0, N) * std::sin(1.5 * std::atan(11.0 * slip));
         const double rho = 353.0 / Tamb;
         wing = clampv(wing + (v > (wing > 0.5 ? 40 / 3.6 : 80 / 3.6) ? dt : -dt) / 1.5, 0.0, 1.0);
         const double drag = 0.5 * rho * lerpv(s.cd, s.cdWing, wing) * s.frontal * v * v + (v > 0.05 ? (0.011 + 9.0e-7 * v * v) * s.mass * G : 0.0);
+        airDrag = drag;
         const double Fb = brake * 1.15 * s.mass * G;
         const double wheelBrake = s.drivenBrake * Fb * rad * (wheel > 0.5 ? 1.0 : wheel / 0.5);
         const double otherBrake = (1.0 - s.drivenBrake) * Fb * (v > 0.3 ? 1.0 : v / 0.3);
         const double Jw = 2 * s.wheelInertia + s.gearInertia * i * i;
         wheel = std::max(0.0, wheel + dt * (clutchTorque * i * s.driveline - Fx * rad - wheelBrake) / Jw);
         // Slip controller: integral action around the tyre's best slip. Near standstill it regulates slip speed.
-        const double err = (std::max(0.125 * vw, 0.9) - (vw - v)) / std::max(vw, 4.0);
+        double err = (std::max(0.125 * vw, 0.9) - (vw - v)) / std::max(vw, 4.0);
+        // Wheelie control: power is taken back before the front wheel leaves the ground
+        if (s.wheelies) { wheelie = front < 0.12; err = std::min(err, 0.6 * (front - 0.08)); }
         if (staged) traction = 0.50;
         else traction = clampv(traction + dt * err * (err < 0 ? 40.0 : slip < 0.07 ? 60.0 : 20.0), 0.10, 1.0);
         const double a = (Fx - drag - otherBrake) / s.mass;

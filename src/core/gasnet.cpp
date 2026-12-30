@@ -491,6 +491,28 @@ void GasNet::connectMerge(const PipeEnd* in, int n, const PipeEnd& out) {
     q.r = rm_[c]; q.u = um_[c]; q.p = pm_[c]; q.y1 = y1m_[c]; q.y2 = y2m_[c];
 }
 
+void GasNet::connectGap(const PipeEnd& a, const PipeEnd& b, int host, float open, float kIn, float dt) {
+    if (open <= 0.0f) { connectMerge(&a, 1, b); return; }
+    float* const flux[5] = {fM_, fP_, fE_, f1_, f2_};
+    float* const store[4] = {sM, sE, sY1, sY2};
+    float through[2][5], before[4];
+    Ghost ga, gb;
+    const bool part = open < 1.0f;
+    if (part) {
+        connectMerge(&a, 1, b);
+        for (int k = 0; k < 5; ++k) { through[0][k] = flux[k][a.face]; through[1][k] = flux[k][b.face]; }
+        ga = ghosts_[a.slot]; gb = ghosts_[b.slot];
+        for (int k = 0; k < 4; ++k) before[k] = store[k][host];
+    }
+    connectVolume(a, host, 1.0f, 0.5f, 0.0f, dt);
+    connectVolume(b, host, 1.0f, kIn, 0.0f, dt);
+    if (!part) return;
+    for (int k = 0; k < 5; ++k) { flux[k][a.face] = lerpv(through[0][k], flux[k][a.face], open); flux[k][b.face] = lerpv(through[1][k], flux[k][b.face], open); }
+    for (int k = 0; k < 4; ++k) store[k][host] = lerpv(before[k], store[k][host], open);
+    const auto mix = [open](Ghost& g, const Ghost& was) { g.r = lerpv(was.r, g.r, open); g.u = lerpv(was.u, g.u, open); g.p = lerpv(was.p, g.p, open); g.y1 = lerpv(was.y1, g.y1, open); g.y2 = lerpv(was.y2, g.y2, open); };
+    mix(ghosts_[a.slot], ga); mix(ghosts_[b.slot], gb);
+}
+
 void GasNet::connectCells(int a, int b, float area, float loss, float len, float& md, float dt, float resist) {
     const bool fwd = md >= 0.0f;
     const int up = fwd ? a : b;

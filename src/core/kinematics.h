@@ -55,12 +55,14 @@ struct CamProfile {
 
 // Poppet valve with its spring, seat and a unilateral contact to the cam follower. Nothing forces the
 // valve to track the cam: past a high enough speed the spring loses the argument and the valve floats.
+// Not so in a desmodromic engine, where a second rocker takes hold of the valve from below and pulls it shut.
 struct PoppetValve {
     double y = 0, v = 0;             // lift and lift rate of one valve
-    double contact = 0;              // follower force, N
+    double contact = 0;              // follower force, N; negative while a desmodromic closing rocker pulls
     double seatHit = 0;              // closing velocity at the last seat impact (consumed by the acoustics)
     bool floating = false;
-    void step(const ValveSpec& s, double yc, double vc, double gasForce, double dt) {
+    // closer: stiffness of the closing rocker, N/m, 0 = there is none; gap: its clearance, m
+    void step(const ValveSpec& s, double yc, double vc, double gasForce, double dt, double closer = 0, double gap0 = 0) {
         constexpr double kC = 9.0e6, cC = 260.0, kS = 2.2e7, cS = 420.0;
         if (yc <= 0.0 && y <= 0.0 && v <= 0.0 && gasForce < s.preload) { y = 0; v = 0; contact = 0; floating = false; return; }
         const int n = dt > 2.5e-5 ? 3 : 2;                     // substeps keep the contact spring well resolved
@@ -70,6 +72,7 @@ struct PoppetValve {
             // spring is struck by a staircase and throws the valve off
             const double gap = yc - vc * h * (n - k) - y;
             contact = gap > 0 ? std::max(0.0, kC * gap + cC * (vc - v)) : 0.0;
+            if (closer > 0) if (const double lag = y - (yc - vc * h * (n - k)) - gap0; lag > 0) contact -= std::max(0.0, closer * lag + cC * (v - vc));
             double seat = 0;
             if (y < 0) seat = std::max(0.0, -kS * y - cS * v);
             const double a = (contact + seat + gasForce - s.preload - s.springRate * std::max(0.0, y)) / s.mass;
@@ -78,7 +81,7 @@ struct PoppetValve {
             y += h * v;
             if (y0 > 0 && y <= 0) seatHit = std::max(seatHit, -v);
         }
-        floating = yc > 0 && y - yc > 0.15e-3;
+        floating = yc > 0 && y - yc > (closer > 0 ? gap0 + 0.6e-3 : 0.15e-3);
     }
     // Effective flow area of the pair of valves.
     static double flowArea(const ValveSpec& s, double y) {

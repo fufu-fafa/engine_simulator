@@ -2,7 +2,7 @@
 #include <chrono>
 #include <cstdio>
 #include <map>
-#include "../src/geom/assembly.h"
+#include "../src/geom/v4r.h"
 using namespace geo;
 static int fails = 0;
 
@@ -26,7 +26,35 @@ static void check(const char* name, const Mesh& m, double want, double tol) {
     std::printf("  %s %-34s volume %.5g (exact %.5g)  open edges %ld  flipped %ld  %zu triangles\n", ok ? "PASS" : "FAIL", name, vol, want, open, flipped, m.tris());
 }
 
-int main(int argc, char** argv) {          // lfa or civic: only the mesh toolkit and that machine
+// Smallest and largest distance between the closing rockers' pads and the lobes they ride on, over a whole turn, mm
+static void padGap(const v10::EngineSpec& s, float& lo, float& hi) {
+    const Datums d(s);
+    lo = 1e9f; hi = -1e9f;
+    for (int b = 0; b < 2; ++b) for (int e = 0; e < 2; ++e) {
+        const v10::CamProfile cam(e ? s.exhaust : s.intake);
+        const Xform k = d.bankMirror(b);
+        const float turn = V4rLines::chainDrives(b, e) ? 1.0f : -1.0f, at = 1.234f;
+        const std::vector<Vec2> o = closingOutline(d, cam, e, k, at, turn);
+        const Datums::Valve v = d.valve(e ? 2 : 0);
+        for (int n = 0; n < 720; ++n) {
+            const float a = 2 * kPiF * float(n) / 720; double y, dy;
+            cam.eval(2 * v10::wrapSym(a - at, 2 * v10::kPi), y, dy);
+            const float g = d.closerAngle(float(y)), c = std::cos(g), q = std::sin(g);
+            const Vec3 pad = rotX(turn * a).dir(k.dir(d.closerPivot(v) + v.axis * (d.closer.padY * c - d.closer.padZ * q) + v.out * (d.closer.padY * q + d.closer.padZ * c) - v.cam));
+            const Vec2 p{pad.y, pad.z};
+            float near = 1e9f; bool in = false;
+            for (size_t i = 0, j = o.size() - 1; i < o.size(); j = i++) {
+                const Vec2 edge = o[j] - o[i], w = p - o[i];
+                near = std::min(near, length(w - edge * clampf(dot(w, edge) / dot(edge, edge), 0, 1)));
+                if ((o[i].y > p.y) != (o[j].y > p.y) && p.x < (o[j].x - o[i].x) * (p.y - o[i].y) / (o[j].y - o[i].y) + o[i].x) in = !in;
+            }
+            const float gap = ((in ? -near : near) - d.closer.padR) * 1e3f;
+            lo = std::min(lo, gap); hi = std::max(hi, gap);
+        }
+    }
+}
+
+int main(int argc, char** argv) {          // lfa, civic or v4r: only the mesh toolkit and that machine
     const std::string only = argc > 1 ? argv[1] : "";
     const float r = 0.04f, h = 0.1f;
     check("cylinder", cylinder(r, h, 96), kPiF * r * r * h, 0.01);
@@ -53,14 +81,16 @@ int main(int argc, char** argv) {          // lfa or civic: only the mesh toolki
     std::printf("  meshed in %.0f ms, %d of %zu vertices machined\n", ms, cut, m.v.size());
     {   // The generated machines: equal-length manifolds, clear routing, and a different engine from the same code
         auto req = [](const char* n, bool ok, double v, const char* u) { if (!ok) ++fails; std::printf("  %s %-44s %.4g %s\n", ok ? "PASS" : "FAIL", n, v, u); };
-        const char* title[5] = {"Generated engine", "Generated variant: 90 degrees, 92 x 75.2 mm, 660 mm primaries", "Civic", "Civic, variant: 90 x 106 mm, header 520 + 480 mm, runners 200 mm, plenum 1.6 litres", "Civic, variant: 84 x 80 mm, header 420 + 345 mm, runners 330 mm, plenum 5 litres"};
-        for (int variant = 0; variant < 5; ++variant) {
-            const bool civic = variant > 1;
-            if (only == (civic ? "lfa" : "civic")) continue;
-            v10::EngineSpec sp = civic ? v10::civicK24() : v10::EngineSpec{};
+        const char* title[7] = {"Generated engine", "Generated variant: 90 degrees, 92 x 75.2 mm, 660 mm primaries", "Civic", "Civic, variant: 90 x 106 mm, header 520 + 480 mm, runners 200 mm, plenum 1.6 litres", "Civic, variant: 84 x 80 mm, header 420 + 345 mm, runners 330 mm, plenum 5 litres",
+                                "Panigale V4 R", "Panigale V4 R, variant: 80 x 53.5 mm, header 425 + 465 mm, horns 70 mm"};
+        for (int variant = 0; variant < 7; ++variant) {
+            const bool bike = variant > 4, civic = variant > 1 && !bike;
+            if (!only.empty() && only != (bike ? "v4r" : civic ? "civic" : "lfa")) continue;
+            v10::EngineSpec sp = bike ? v10::panigaleV4R() : civic ? v10::civicK24() : v10::EngineSpec{};
             if (variant == 1) { sp.bankAngle = 90; sp.bore = 0.092; sp.stroke = 0.0752; sp.borePitch = 0.101; sp.primaryLen = 0.66; }
             if (variant == 3) { sp.bore = 0.090; sp.stroke = 0.106; sp.borePitch = 0.095; sp.primaryLen = 0.52; sp.secondaryLen = 0.48; sp.trumpetLen = 0.20; sp.plenumVol = 0.0016; }
             if (variant == 4) { sp.bore = 0.084; sp.stroke = 0.080; sp.primaryLen = 0.42; sp.secondaryLen = 0.345; sp.trumpetLen = 0.33; sp.plenumVol = 0.0050; }
+            if (variant == 6) { sp.bore = 0.080; sp.stroke = 0.0535; sp.primaryLen = 0.425; sp.secondaryLen = 0.465; sp.hornLen = 0.070; }
             std::printf("%s\n", title[variant]);
             auto e = std::make_unique<v10::Engine>(sp);
             const auto a0 = std::chrono::steady_clock::now();
@@ -68,16 +98,16 @@ int main(int argc, char** argv) {          // lfa or civic: only the mesh toolki
             const double sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - a0).count();
             float lo = 1e9f, hi = 0;
             for (int i = 0; i < sp.cylinders; ++i) { lo = std::min(lo, a.headerLen[i]); hi = std::max(hi, a.headerLen[i]); }
-            req(civic ? "spread between the four primaries" : "spread between the ten primaries", hi - lo < 0.004f, (hi - lo) * 1e3, "mm");
+            req(civic || bike ? "spread between the four primaries" : "spread between the ten primaries", hi - lo < 0.004f, (hi - lo) * 1e3, "mm");
             req("mean developed length against the solver", std::fabs(0.5f * (lo + hi) - float(sp.primaryLen)) < 0.004f, 0.5 * (lo + hi) * 1e3, "mm");
-            if (civic) req("mean length of the secondaries against the solver", std::fabs(a.secondaryLen - float(sp.secondaryLen)) < 0.004f, a.secondaryLen * 1e3, "mm");
+            if (civic || bike) req("mean length of the secondaries against the solver", std::fabs(a.secondaryLen - float(sp.secondaryLen)) < 0.004f, a.secondaryLen * 1e3, "mm");
             req("clearance between tubes", a.headerGap > -0.004f, a.headerGap * 1e3, "mm");
             req("exhaust pipe length against the solver", std::fabs(a.pipeLen - float(sp.pipeLen)) < 0.004f, a.pipeLen * 1e3, "mm");
             const double tail = civic ? sp.tipLen : sp.throughLen + sp.openTailLen;
             req(civic ? "tailpipe against the solver" : "straight pipe's tail against the solver", std::fabs(a.openTail - float(tail)) < 0.004f, a.openTail * 1e3, "mm");
             size_t nan = 0, empty = 0;
             for (const Mesh& q : a.meshes) { empty += q.i.empty(); for (const Vertex& v : q.v) nan += !(std::fabs(v.p.x) < 50 && std::fabs(v.p.y) < 50 && std::fabs(v.p.z) < 50); }
-            req("parts generated", a.parts.size() > (civic ? 80 : 100) && !empty, double(a.parts.size()), "");
+            req("parts generated", a.parts.size() > (civic || bike ? 80 : 100) && !empty, double(a.parts.size()), "");
             req("invalid vertices", nan == 0, double(nan), "");
             // Every part must be a closed surface: capped sections and glass views rely on it
             std::vector<long> open(a.parts.size(), 0);
@@ -91,6 +121,7 @@ int main(int argc, char** argv) {          // lfa or civic: only the mesh toolki
             long worst = 0; const char* who = "";
             for (size_t k = 0; k < a.parts.size(); ++k) if (a.parts[k].group != gFloor && open[k] > worst) { worst = open[k]; who = a.parts[k].name.c_str(); }
             req("open edges in the worst part (8 or fewer)", worst <= 8, double(worst), who);
+            if (bike) { float gap, far; padGap(sp, gap, far); req("closing rockers clear their lobes by at least", gap > 0.05f, gap, "mm"); req("  and stay in touch with them, never further than", far < 0.20f, far, "mm"); }
             std::printf("  built in %.1f s, %.2f M triangles\n", sec, double(a.tris()) * 1e-6);
         }
     }

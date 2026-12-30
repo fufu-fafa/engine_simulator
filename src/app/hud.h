@@ -18,7 +18,7 @@ struct HudState {
     bool wantRebuild = false, wantSweep = false, wantCsv = false, camJump = false;
     std::vector<v10::Pipe> pipes;            // layout of the gas network currently simulated
     std::vector<int> exhaust[kMaxCyl];       // the way out for each cylinder: primary first
-    int iTrumpet[kMaxCyl]{}, iPort[kMaxCyl]{};
+    int iTrumpet[kMaxCyl]{}, iPort[kMaxCyl]{}, iHorn[kMaxCyl]{};      // iHorn: -1 without movable horns
     float building = -1; const char* buildStep = "";
     float fps = 0; std::string csvNote;
     float freeX = 0, freeY = 0, fit = 1;     // centre of the area between the panels (screen halves) and the zoom that fits it

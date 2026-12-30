@@ -27,8 +27,30 @@ static const std::vector<Preset>& civicPresets() {      // the front of this car
     return list;
 }
 
+static const std::vector<Preset>& v4rPresets() {        // the front of the bike is +Z, its left side +X
+    static const std::vector<Preset> list = [] {
+        std::vector<Preset> p;
+        const ViewOptions v;
+        p.push_back({"Whole powertrain", "Powertrain", cam({0, 0.0f, -0.03f}, 2.62f, 0.24f, 2.45f), v});
+        p.push_back({"Engine", "Engine", cam({-0.02f, 0.10f, 0.01f}, 2.50f, 0.26f, 1.55f), v});
+        ViewOptions x = v; x.xray = true;
+        p.push_back({"X-ray", "X-ray", cam({0, 0.13f, 0.01f}, 2.62f, 0.16f, 1.15f), x});
+        ViewOptions c = v; c.section = true; c.sectionAxis = 0; c.sectionPos = 0.377f;
+        p.push_back({"Cross-section", "Section", cam({0, 0.13f, 0}, 0.10f, 0.06f, 1.20f), c});
+        ViewOptions l = v; l.section = true; l.sectionAxis = 1; l.sectionPos = 0.5f;
+        p.push_back({"Along the front bank", "Bank", cam({0, 0.12f, 0.08f}, 1.40f, -0.30f, 1.05f), l});
+        p.push_back({"Exhaust", "Exhaust", cam({0, -0.08f, -0.09f}, 2.55f, 0.03f, 1.75f), v});
+        p.push_back({"Dry clutch and chain", "Clutch", cam({-0.06f, 0.0f, -0.19f}, 3.55f, 0.20f, 1.25f), v});
+        ViewOptions e = v; e.explode = 1;
+        p.push_back({"Exploded", "Exploded", cam({0.0f, 0.26f, 0.0f}, 2.55f, 0.20f, 2.75f), e});
+        return p;
+    }();
+    return list;
+}
+
 const std::vector<Preset>& presets(v10::Machine m) {
     if (m == v10::Machine::Civic) return civicPresets();
+    if (m == v10::Machine::V4r) return v4rPresets();
     static const std::vector<Preset> list = [] {
         std::vector<Preset> p;
         ViewOptions v;
@@ -164,6 +186,11 @@ void Scene::frame(const Snapshot& s, const ViewOptions& v, const Camera& cam, fl
     const float ex = v.explode * v.explode * (3 - 2 * v.explode);
     for (int k = 0; k < 2; ++k) fanAngle_[k] = std::fmod(fanAngle_[k] + dt * s.thermal.rad[k].fan * 272.0, 2 * v10::kPi);
     shaft_ = float(std::fmod(double(shaft_) + dt * s.car.wheel, 2 * v10::kPi));
+    {   // Gearbox output shaft, and the clutch hub: in gear it goes with the wheel, in neutral with the engine
+        const double w = s.car.wheel * spec_.finalDrive;
+        out_ += dt * w;
+        hub_ += dt * (s.car.gear > 0 ? w * spec_.gears[s.car.gear - 1] : s.omega / spec_.primaryGear);
+    }
 
     Xform eng;                               // powertrain moving on its mounts
     {
@@ -199,11 +226,19 @@ void Scene::frame(const Snapshot& s, const ViewOptions& v, const Camera& cam, fl
                 const Vec3 z = -w.out;
                 return d_.cyl(n) * Xform{cross(w.axis, z), w.axis, z, {0, w.pivot.y, w.pivot.z}} * rotX(std::asin(clampf(float(lift) / d_.finger, -0.5f, 0.5f)));
             }
+            case Anim::Closer: {               // pulls the valve shut; its fork goes wherever the collar on the stem does
+                const int i = n / 2;
+                const Datums::Valve w = d_.valve(p.sub * 2 + (n & 1));
+                return d_.cyl(i) * Xform{cross(w.axis, w.out), w.axis, w.out, d_.closerPivot(w)} * rotX(d_.closerAngle(float(p.sub ? s.cyl[i].exLift : s.cyl[i].inLift)));
+            }
             case Anim::Cam: {
                 const double c = p.sub ? spec_.camCentre(true) - s.exPhase : s.inPhase - spec_.camCentre(false);
-                return p.rest * rotX(-0.5f * th + float(0.5 * c * v10::kDeg));
+                return p.rest * rotX((-0.5f * th + float(0.5 * c * v10::kDeg)) * p.ratio);      // -1: geared to its neighbour, turning the other way
             }
             case Anim::Plate: return p.rest * rotX(-float((7.0 + 81.0 * s.throttle) * v10::kDeg));
+            case Anim::Horn: return p.rest * translate(0, float(spec_.hornRise * s.ecu.intakeFlap), 0);
+            case Anim::ClutchHub: return p.rest * rotX(float(std::fmod(hub_ * p.ratio, 2 * v10::kPi)));
+            case Anim::Output: return p.rest * rotX(float(std::fmod(out_ * p.ratio, 2 * v10::kPi)));
             case Anim::Fan: return p.rest * rotY(float(fanAngle_[p.idx]));
             case Anim::Accessory: return p.rest * rotX(-float(std::fmod(s.theta * p.ratio, 2 * v10::kPi)));
             case Anim::Shaft: return p.rest * rotX(-float(std::fmod(s.theta, 2 * v10::kPi)));
@@ -212,7 +247,8 @@ void Scene::frame(const Snapshot& s, const ViewOptions& v, const Camera& cam, fl
             case Anim::Belt: prm[1] = float(std::fmod(s.theta * 0.066 / (2 * v10::kPi) * 2 * v10::kPi, 1.0)); return p.rest;
             case Anim::Chain: {
                 const ChainLoop& c = asm_.chains[size_t(p.idx)];
-                const float travel = float(std::fmod(s.theta * 23.0 / (2 * v10::kPi), double(c.links))) * c.pitch;
+                // The Ducati's drive chain follows the rear wheel, which turns the other way round
+                const float travel = c.teeth > 0 ? float(std::fmod(s.theta * c.teeth / (2 * v10::kPi), double(c.links))) * c.pitch : c.path.len - float(std::fmod(out_ * 15.0 / (2 * v10::kPi), double(c.links))) * c.pitch;
                 const Xform q = c.path.frame(std::fmod((float(2 * n + p.sub) + 0.5f) * c.pitch + travel, c.path.len));
                 const Vec3 z{1, 0, 0};
                 return {q.Y, cross(z, q.Y), z, q.T};
@@ -229,7 +265,7 @@ void Scene::frame(const Snapshot& s, const ViewOptions& v, const Camera& cam, fl
         gfx::Draw d;
         d.mesh = p.mesh; d.base = int(base); d.count = p.count; d.flags = p.flags | (visible ? 0u : uint32_t(gfx::kNoScene)); d.cap = p.cap;
         if (v.section && v.sectionAxis < 3 && p.group != gFloor && p.anim != Anim::Piston && p.anim != Anim::Rod && !(v.sectionAxis > 0 && p.anim == Anim::Crank)) {
-            const bool own = p.anim == Anim::Valve || p.anim == Anim::Spring || p.anim == Anim::Finger || p.anim == Anim::HighRocker;     // stay whole, handled per cylinder below
+            const bool own = p.anim == Anim::Valve || p.anim == Anim::Spring || p.anim == Anim::Finger || p.anim == Anim::HighRocker || p.anim == Anim::Closer;     // stay whole, handled per cylinder below
             if (!own) { d.flags |= gfx::kClip; if (d.cap < 0 && !(p.flags & gfx::kNoShadow)) d.cap = cSteel; }
         }
         const Box3& mb = r.bounds(p.mesh);
@@ -242,10 +278,10 @@ void Scene::frame(const Snapshot& s, const ViewOptions& v, const Camera& cam, fl
             if (p.anim == Anim::Piston) off = d_.cyl(n).Y * 0.075f;
             else if (p.anim == Anim::Rod) off = Vec3{0, -0.045f, 0};
             else if (p.anim == Anim::HighRocker) off = d_.cyl(n).Y * 0.225f;
-            else if (p.anim == Anim::Valve || p.anim == Anim::Spring || p.anim == Anim::Finger) off = d_.cyl(n / 2).Y * (p.anim == Anim::Valve ? 0.17f : p.anim == Anim::Spring ? 0.195f : 0.225f);
+            else if (p.anim == Anim::Valve || p.anim == Anim::Spring || p.anim == Anim::Finger || p.anim == Anim::Closer) off = d_.cyl(n / 2).Y * (p.anim == Anim::Valve ? 0.17f : p.anim == Anim::Spring ? 0.195f : 0.225f);
             x.T += off * ex;
             if (v.section && v.sectionAxis < 3) {         // a cylinder's moving parts stay whole or vanish with their slice
-                const bool pairs = p.anim == Anim::Valve || p.anim == Anim::Spring || p.anim == Anim::Finger, gear = pairs || p.anim == Anim::HighRocker;
+                const bool pairs = p.anim == Anim::Valve || p.anim == Anim::Spring || p.anim == Anim::Finger || p.anim == Anim::Closer, gear = pairs || p.anim == Anim::HighRocker;
                 const int i = pairs ? n / 2 : gear || p.anim == Anim::Piston || p.anim == Anim::Rod ? n : -1;
                 const bool gone = v.sectionAxis == 0 ? i >= 0 && d_.cylX(i) - f.clipD > 0.030f : gear && p.sub == 1 && i % d_.banks == v.sectionAxis - 1;
                 if (gone) { const Vec3 at = x.T; x = scale({0, 0, 0}); x.T = at; }
@@ -275,7 +311,7 @@ void Scene::frame(const Snapshot& s, const ViewOptions& v, const Camera& cam, fl
             f.fire[i][0] = p.x; f.fire[i][1] = p.y; f.fire[i][2] = p.z; f.fire[i][3] = 0.0045f * glow;
         } else f.fire[i][3] = 0;
     }
-    for (int k = 0; k < 2; ++k) { const int b = k % d_.banks; const Vec3 u = d_.bank(b).Y; f.boreDir[k][0] = u.x; f.boreDir[k][1] = u.y; f.boreDir[k][2] = u.z; f.boreDir[k][3] = float(s.thermal.headC[b][2]); }
+    for (int k = 0; k < 2; ++k) { const int b = k % d_.banks; const Vec3 u = d_.bank(b).Y; f.boreDir[k][0] = u.x; f.boreDir[k][1] = u.y; f.boreDir[k][2] = u.z; f.boreDir[k][3] = float(s.thermal.headC[b][std::min(2, d_.throws - 1)]); }
     f.tips = s.spec.outlets();
     for (int k = 0; k < f.tips; ++k) f.tip[k] = v3(lay_.tip[k]) + v3(lay_.out) * 0.16f + Vec3{0, 0.02f, 0};
     f.haze = v.mode == 0 ? clampf((float(s.tipTemp) - 400) / 500, 0, 1) * clampf(float(s.metrics.airflow) / 0.15f, 0.05f, 1) : 0;

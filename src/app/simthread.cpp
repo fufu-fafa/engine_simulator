@@ -79,7 +79,7 @@ void SimThread::rebuild(const EngineSpec& s) {
         const Controls c = eng_->ctl; const double rpm = eng_->rpm(); const bool run = ignition_;
         create(s, light_);
         eng_->ctl = c; peak_.clear(); dyno_.clear();
-        if (run && rpm > 400) for (double& o : eng_->om) o = std::min(rpm, 1500.0) * kRpm;
+        if (run && rpm > 400) for (double& o : eng_->om) o = std::min(rpm, s.jitter > 1 ? 3000.0 : 1500.0) * kRpm;      // a light crank would not get past the first compression
     }, true);
 }
 void SimThread::shift(int g) { queue([this, g] { eng_->car.request(clampv(g, 0, 6)); }); }
@@ -110,7 +110,7 @@ void SimThread::block() {
     if (hush_ > 0) { --hush_; duckTo_ = 0; }
     Engine& e = *eng_;
     s.ctl.ignition = ignition_;
-    if (cranking_) { crankT_ += kBlock / 48000.0 * s.timeScale; if (e.rpm() > 560 || crankT_ > 5.0) cranking_ = false; }
+    if (cranking_) { crankT_ += kBlock / 48000.0 * s.timeScale; if (e.rpm() > e.spec.startedRpm || crankT_ > 5.0) cranking_ = false; }
     s.ctl.starter = cranking_;
     e.ctl = s.ctl;
     e.comb.cyclic = s.cyclic;
@@ -118,8 +118,8 @@ void SimThread::block() {
     ac_->setListener(s.ear);
     ac_->room = s.room;
     ride_.level = s.leveler;
-    const bool race = e.spec.machine == Machine::Civic;      // hardly silenced as it is
-    ride_.loudest = e.spec.straightPipe ? (race ? 122 : 118) : race ? 112 : 97;
+    const bool race = e.spec.machine != Machine::Lfa, bike = e.spec.machine == Machine::V4r;      // hardly silenced as they are
+    ride_.loudest = e.spec.straightPipe ? (bike ? 126 : race ? 122 : 118) : race ? 112 : 97;
 
     float pcm[kBlock * 2], mono[kBlock];
     const double ts = s.timeScale, adv = ts * e.rate / 48000.0;       // solver steps per output sample

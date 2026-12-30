@@ -14,10 +14,11 @@
 namespace bench {
 using namespace v10;
 
-// "lfa" or "civic", as every tool takes after -car
+// "lfa", "civic" or "v4r", as every tool takes after -car
 inline EngineSpec carNamed(const char* name) {
     if (!std::strcmp(name, "civic")) return civicK24();
-    if (std::strcmp(name, "lfa")) { std::fprintf(stderr, "unknown car %s: lfa or civic\n", name); std::exit(1); }
+    if (!std::strcmp(name, "v4r")) return panigaleV4R();
+    if (std::strcmp(name, "lfa")) { std::fprintf(stderr, "unknown car %s: lfa, civic or v4r\n", name); std::exit(1); }
     return EngineSpec{};
 }
 
@@ -34,7 +35,8 @@ struct Setup {
             {"-Lp", &spec.primaryLen}, {"-Ls", &spec.secondaryLen}, {"-Ld", &spec.ductLen}, {"-Vp", &spec.plenumVol}, {"-Drun", &spec.runnerDia}, {"-Dp", &spec.primaryDia}, {"-Lc", &spec.collectorLen}, {"-De", &spec.pipeDia},
             {"-Li", &spec.intake.lift}, {"-Lx", &spec.exhaust.lift}, {"-Du", &spec.intake.duration}, {"-Dx", &spec.exhaust.duration},
             {"-Dv", &spec.intake.dia}, {"-Dxv", &spec.exhaust.dia}, {"-Cf", &spec.intake.flowMax}, {"-Cfx", &spec.exhaust.flowMax},
-            {"-vtec", &spec.vtecRpm}, {"-p", &pedal}, {"-in", &inP}, {"-ex", &exP}, {"-t", &settle}, {"-m", &measure}, {"-rate", &rate}};
+            {"-vtec", &spec.vtecRpm}, {"-Lh", &spec.hornLen}, {"-horn", &spec.hornRpm}, {"-Ds", &spec.secondaryDia}, {"-Lpipe", &spec.pipeLen}, {"-Dtip", &spec.tipDia}, {"-Vm", &spec.mufflerVol}, {"-Dcat", &spec.catDia}, {"-Lcat", &spec.catStart}, {"-holes", &spec.throughHoles},
+            {"-Dsn", &spec.snorkelDia}, {"-p", &pedal}, {"-in", &inP}, {"-ex", &exP}, {"-t", &settle}, {"-m", &measure}, {"-rate", &rate}};
         auto it = m.find(k);
         if (it == m.end()) return false;
         *it->second = v;

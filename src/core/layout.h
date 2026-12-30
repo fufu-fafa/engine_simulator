@@ -8,6 +8,8 @@
 //   the rear axle, main muffler behind it and one radiator behind each rear wheel, as published.
 //   Civic: the engine lies across the car, timing chain on the right. X points to the right of the car and Z to its rear.
 //   Intake manifold and radiator in front, gearbox to the left, exhaust down behind the engine and back under the floor.
+//   Panigale: the engine lies across the bike as well. X points to its left, Z ahead. Front cylinders lean forward, rear
+//   ones back, air box above and between them, exhaust collected behind the sump, one outlet on either side.
 namespace v10 {
 
 struct P3 { double x, y, z; };
@@ -19,12 +21,32 @@ struct Layout {
     P3 out{-1, 0, 0};                 // the way the exhaust leaves them
     P3 snorkel[2];                    // intake mouths, right / left; the Civic has one
     P3 plenum, block;
-    P3 radiator[2];                   // core centres, right / left; the Civic has one
+    P3 radiator[2];                   // core centres, right / left; the Civic and the Panigale have one
     double radiatorYaw = 0.62;        // LFA: cores toe in to face the side scoops, rad
     P3 muffler, subMuffler, oilTank, oilCooler, transaxle;
+    double mufflerDepth = 0, mufflerHeight = 0;      // Panigale: of its silencer, which is as wide as the spec says
     P3 vent;                          // where steam escapes from the coolant tank
 
     explicit Layout(const EngineSpec& s) {
+        if (s.machine == Machine::V4r) {
+            mufflerHeight = 0.104;
+            mufflerDepth = s.mufflerVol / (s.mufflerWidth * mufflerHeight);
+            muffler = {0, -0.215, -0.295 - 0.5 * mufflerDepth};      // under the gearbox
+            subMuffler = muffler;
+            for (int k = 0; k < kMaxTips; ++k) tip[k] = {(k == 1 ? 1 : -1) * 0.38 * s.mufflerWidth, muffler.y + 0.012, muffler.z - 0.5 * mufflerDepth - 0.055};
+            out = {0, 0.10, -0.995};
+            for (int k = 0; k < 2; ++k) snorkel[k] = {(k ? 1 : -1) * 0.110, 0.330, 0.640};       // in the nose, right / left
+            plenum = {0, 0.400, 0.020};
+            block = {0, 0.10, 0};
+            radiator[0] = radiator[1] = {0, 0.075, 0.455};
+            radiatorYaw = 0;
+            oilTank = {0, -0.13, 0};
+            oilCooler = {0, -0.150, 0.385};
+            transaxle = {0.126, -0.012, -0.221};     // gearbox sprocket
+            rearAxleX = 0;
+            vent = {-0.160, 0.230, 0.330};
+            return;
+        }
         if (s.machine == Machine::Civic) {
             muffler = {0.34, -0.28, 3.09};      // behind the rear axle, on the right
             subMuffler = {-0.02, -0.30, 1.55};

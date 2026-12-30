@@ -52,7 +52,9 @@ void ThermalSystem::reset(double Tc, double To, double Ta) {
 }
 
 void ThermalSystem::step(const ThermalInputs& in, double dt) {
-    const int n = std::max(1, int(std::ceil(dt / 0.008)));
+    // Nor may the coolant run through more than one cell of the hoses in a step, or their temperatures swing out of bounds
+    const double cells = 0.9 * s_.waterPump * in.rpm / 9000.0 * dt * kLine / s_.hoseVol;
+    const int n = std::max({1, int(std::ceil(dt / 0.008)), int(std::ceil(std::min(cells, 400.0)))});
     for (int k = 0; k < n; ++k) sub(in, dt / n);
 }
 

@@ -20,19 +20,21 @@ struct Ecu {
     bool vtec = false;                          // oil pressure on the pins that bring in the big lobes
     double manifold = 1, manifoldRate = 0;      // mean pressure in the plenum over ambient, and its change per second
     double fanCmd[2] = {0, 0};
-    bool fuelCut = false, limiter = false, overrun = false, running = false;
+    bool fuelCut = false, limiter = false, overrun = false, running = false, idles = false;
     double load = 0;                            // trapped air relative to a full cylinder
     double torqueCut = 1.0;                     // gearbox and traction intervention
     double airPump = 0;                         // secondary air after a cold start, kg/s per bank
     double sinceStart = 0, crankTime = 0;       // seconds running, seconds on the starter
     double rpmPrev = 0, rpmRate = 0, trend = 0; // rpm, rpm/s, and the same averaged over the firing pulses
     double strideAt = 0, strideRpm = 0, strideClimb = 0;       // the crank timed from firing to firing: s, rpm, rpm/s
+    double fired[9]{};                          // s: the last firings, latest first, for an engine that fires unevenly
     double limiterBand = 160;                   // rpm below the limit at which the fuel returns
     int cranking = 0;
 
     void step(Engine& e, double dt);
     void onCycle(Engine& e, int cyl);           // after each combustion event
     double plannedFuel(const Engine& e, int cyl) const;
+    double speed(const Engine& e) const;        // rpm: that of the crank, or its mean over a cycle where the firing jerks it about too much
     static double plateArea(double open);       // open-area fraction of a butterfly plate
     // Steady trapped air / full cylinder; load is a throttle opening or a manifold pressure, as the map has it. The second
     // is the LFA's

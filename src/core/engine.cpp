@@ -127,6 +127,44 @@ void Engine::buildCivic() {
     chambers_ = {iPlenum, iSub, iMufA, iClean[0]};
 }
 
+// Two ram ducts -> front of the air box -> filter -> air box -> movable horn -> fixed trumpet with its throttle -> port;
+// the primaries of each bank -> a secondary with its catalyst -> one short pipe -> two chambers of the silencer -> two outlets
+void Engine::buildV4r() {
+    const EngineSpec& s = spec;
+    const double Ta = ctl.Tamb, Te = 500;
+    for (int b = 0; b < 2; ++b) iSnork[b] = add("ram duct", PipeKind::Snorkel, b, 0, s.snorkelLen, {{0, A(1.12 * s.snorkelDia)}, {s.snorkelLen, A(s.snorkelDia)}}, 0.017, 1.4, Ta, 0.006, 1);
+    iDirty[0] = add("air box ahead of the filter", PipeKind::Airbox, 0, 0, 0.20, {{0, s.airboxVol / 0.20}}, 0.20, 1.4, Ta, 0.01, 0);
+    iPlenum = add("air box", PipeKind::Plenum, -1, 0, s.plenumLen, {{0, s.plenumVol / s.plenumLen}}, 0.05, 1.4, Ta, 0.01, 0.5);
+    for (int i = 0; i < s.cylinders; ++i) {
+        const int b = cylLayout(s, i).bank;
+        iHorn[i] = add("movable horn", PipeKind::Trumpet, b, 100 + i, s.hornLen, {{0, A(1.10 * s.trumpetDia)}, {s.hornLen, A(s.trumpetDia)}}, 0.0155, 1.4, Ta, 0.0055, 1);
+        iTrumpet[i] = add("trumpet", PipeKind::Trumpet, b, i, s.trumpetLen, {{0, A(s.trumpetDia)}, {s.trumpetLen, A(s.throttleDia)}}, 0.0155, 1.4, Ta, 0.0055, 1);
+        iPort[i] = add("intake port", PipeKind::Port, b, i, s.portLen, {{0, A(s.throttleDia)}, {s.portLen, A(s.portDia)}}, 0.0225, 1.38, Ta + 25, 0.0065, 1.5);
+    }
+    for (int i = 0; i < s.cylinders; ++i)
+        iPrimary[i] = add("primary", PipeKind::Primary, cylLayout(s, i).bank, i, s.primaryLen,
+                          {{0, A(0.92 * s.primaryDia)}, {kHeadPort, A(0.97 * s.primaryDia)}, {kHeadPort + 0.03, A(s.primaryDia)}, {s.primaryLen, A(s.primaryDia)}}, 0.0365, 1.34, Te, 0.0065, 2.0);
+    for (int b = 0; b < 2; ++b) {
+        // The catalyst's cones have to end before the pipe does: a wide mouth on a narrow junction would pump by itself
+        const double two = 2 * A(s.primaryDia), a = A(s.secondaryDia), c0 = catalystAt(), c1 = c0 + s.catLen;
+        std::vector<AreaKnot> bore{{0, two}, {0.06, a}, {c0 - 0.03, a}, {c0, A(s.catDia)}, {c1, A(s.catDia)}, {c1 + 0.03, a}, {s.secondaryLen, a}};
+        if (s.straightPipe) bore = {{0, two}, {0.06, a}, {s.secondaryLen, a}};
+        iSecondary[b] = add("secondary", PipeKind::Exhaust, b, 100 + b, s.secondaryLen, std::move(bore), 0.0290, 1.34, Te, 0.0065, 1.5);
+    }
+    const double L = s.pipeLen + s.throughLen;                      // runs on through the silencer's first chamber
+    iExh[0] = add("exhaust pipe", PipeKind::Exhaust, 0, 0, L, {{0, 2 * A(s.secondaryDia)}, {s.collectorLen, A(s.pipeDia)}, {L, A(s.pipeDia)}}, 0.0290, 1.34, Te, 0.0060, 1.4);
+    const double vA = s.mufflerIn * s.mufflerVol, vB = s.mufflerMid * s.mufflerVol, w = s.mufflerWidth;
+    iMufA = add("silencer, first chamber", PipeKind::Muffler, -1, 0, w, {{0, vA / w}}, w / 5.0, 1.35, Te, 0.02, 1);
+    iMufB = add("silencer, second chamber", PipeKind::Muffler, -1, 1, w, {{0, vB / w}}, w / 5.0, 1.35, Te, 0.02, 1);
+    for (int b = 0; b < 2; ++b) iTubeA[b] = add("inner tube", PipeKind::Inner, b, 0, s.transferLen, {{0, A(s.transferDia)}}, 0.0225, 1.35, Te, 0.008, 1);
+    for (int k = 0; k < s.tips; ++k) {                              // straight-piped, the first is the open end of the one pipe
+        const bool open = s.straightPipe && k == 0;
+        iTip[k] = add("tailpipe", PipeKind::Tip, -1, k, open ? s.openTailLen : s.tipLen, {{0, A(open ? s.pipeDia : s.tipDia)}}, 0.0225, 1.35, Te, 0.006, 1.2);
+    }
+    silencers_ = {iMufA, iMufB, iTubeA[0], iTubeA[1], iTip[1]};
+    chambers_ = {iPlenum, iDirty[0], iMufA, iMufB};
+}
+
 // Air filters, catalysts and the perforated tubes of the shared sub muffler
 void Engine::coupleLfa() {
     const EngineSpec& s = spec;
@@ -169,7 +207,24 @@ void Engine::coupleCivic() {
     }
 }
 
+void Engine::coupleV4r() {
+    const EngineSpec& s = spec;
+    const Pipe& pl = net.pipes[iPlenum];
+    for (int k = pl.o; k < pl.o + pl.n; ++k) filter_.push_back({net.pipes[iDirty[0]].o, k, float(0.030 / pl.n), 9.0f, 0.03f, 0});
+    if (s.straightPipe) return;
+    for (int b = 0; b < 2; ++b) {
+        const Pipe& q = net.pipes[iSecondary[b]];
+        for (int k = 0; k < q.n; ++k)
+            if (const double x = (k + 0.5) * q.dx; x > catalystAt() && x < catalystAt() + s.catLen) { net.lin[q.o + k] = 1050.0f; net.fr[q.o + k] = 17.0f; net.ht[q.o + k] *= 90.0f; }
+    }
+    const Pipe& e = net.pipes[iExh[0]];
+    for (int k = 0; k < e.n; ++k)
+        if ((k + 0.5) * e.dx > s.pipeLen) through_.push_back({e.o + k, across(iMufA, 0.0), float(s.throughHoles * kPi * s.pipeDia * e.dx), 2.6f, 0.005f, 0});
+    for (int id : {iMufA, iMufB}) for (int k = net.pipes[id].o; k < net.pipes[id].o + net.pipes[id].n; ++k) net.lin[k] = 250.0f;      // packing
+}
+
 std::vector<int> Engine::exhaustPath(int c) const {
+    if (spec.machine == Machine::V4r) return {iPrimary[c], iSecondary[cylLayout(spec, c).bank], iExh[0]};
     if (spec.machine == Machine::Civic) return {iPrimary[c], iSecondary[c == 0 || c == 3 ? 0 : 1], iExh[0]};
     return {iPrimary[c], iExh[cylLayout(spec, c).bank]};
 }
@@ -186,7 +241,8 @@ void Engine::build() {
         for (Deviation& d : own) d.*m -= mean;
     };
     scatter(&Deviation::fuel, 0.020); scatter(&Deviation::burn, 0.055); scatter(&Deviation::inCam, 1.7 * kDeg); scatter(&Deviation::exCam, 1.7 * kDeg);
-    if (s.machine == Machine::Civic) buildCivic(); else buildLfa();
+    std::fill(std::begin(iHorn), std::end(iHorn), -1);
+    if (s.machine == Machine::Civic) buildCivic(); else if (s.machine == Machine::V4r) buildV4r(); else buildLfa();
     net.finalize(float(ctl.pAmb));
 
     // Runner positions along the surge tank follow the bore pitch.
@@ -197,7 +253,7 @@ void Engine::build() {
         plenumCell[i] = pl.o + clampv(int(x / pl.dx), 0, pl.n - 1);
     }
     filter_.clear(); perf_.clear(); through_.clear();
-    if (s.machine == Machine::Civic) coupleCivic(); else coupleLfa();
+    if (s.machine == Machine::Civic) coupleCivic(); else if (s.machine == Machine::V4r) coupleV4r(); else coupleLfa();
     // Exhaust wall thermal model.
     wallCells.clear(); wallC.clear(); wallExt.clear(); wallCond.clear();
     for (const Pipe& q : net.pipes) {
@@ -331,6 +387,19 @@ void Engine::airCivic(float h) {
     net.connectVolume(net.right(iDuct[1]), pl.o + pl.n - 1, 1.0f, 0.4f, 0.0f, h);      // the throttle is at the gearbox end
 }
 
+void Engine::airV4r(float h) {
+    // Rushing into the ducts, the oncoming air brings its dynamic pressure with it
+    const float Ta = float(ctl.Tamb), ram = ctl.mode == LoadMode::Road ? float(spec.ramGain * 0.5 * ctl.pAmb / (kRAir * ctl.Tamb) * car.v * car.v) : 0.0f;
+    const int d = net.pipes[iDirty[0]].o;
+    for (int b = 0; b < 2; ++b) {
+        const PipeEnd mouth = net.left(iSnork[b]);
+        const EndFlow m = net.connectAtmosphere(mouth, float(ctl.pAmb) + ram, Ta, 1.0f, 0.15f, radSn_[b], h);
+        src.snorkQ[b] = m.vel * mouth.A;
+        net.connectVolume(net.right(iSnork[b]), d, 1.0f, 0.5f, 0.0f, h);
+    }
+    for (Coupling& f : filter_) net.connectCells(f.a, f.b, f.area, f.loss, f.len, f.m, h);
+}
+
 void Engine::exhaustLfa(float h) {
     const float pa = float(ctl.pAmb), Ta = float(ctl.Tamb);
     if (spec.straightPipe) for (int id : {iTubeA[0], iTubeA[1], iTubeB[0], iTubeB[1], iTip[2]}) { net.setWall(net.left(id)); net.setWall(net.right(id)); }
@@ -384,13 +453,42 @@ void Engine::exhaustCivic(float h) {
     src.tipQ[0] = -f.vel * mouth.A;
 }
 
+void Engine::exhaustV4r(float h) {
+    const float pa = float(ctl.pAmb), Ta = float(ctl.Tamb);
+    if (spec.straightPipe) for (int id : {iTubeA[0], iTubeA[1], iTip[1]}) { net.setWall(net.left(id)); net.setWall(net.right(id)); }
+    for (int b = 0; b < 2; ++b) {                        // the two front cylinders share a secondary, and so do the two rear ones
+        const PipeEnd in[2] = {net.right(iPrimary[b]), net.right(iPrimary[2 + b])};
+        net.connectMerge(in, 2, net.left(iSecondary[b]));
+    }
+    const PipeEnd in[2] = {net.right(iSecondary[0]), net.right(iSecondary[1])}, end = net.right(iExh[0]);
+    net.connectMerge(in, 2, net.left(iExh[0]));
+    if (spec.straightPipe) net.connectMerge(&end, 1, net.left(iTip[0]));
+    else {
+        const float valve = 0.02f + 0.95f * float(ecu.exhaustFlap);                            // shut, it still leaks a little
+        net.connectVolume(end, across(iMufB, 0.0), valve, 0.5f, 0.0f, h);
+        for (int b = 0; b < 2; ++b) {
+            net.connectVolume(net.left(iTubeA[b]), across(iMufA, side(b) * 0.30 * spec.mufflerWidth), 1.0f, 0.5f, 0.0f, h);
+            net.connectVolume(net.right(iTubeA[b]), across(iMufB, side(b) * 0.30 * spec.mufflerWidth), 1.0f, 0.5f, 0.0f, h);
+        }
+        for (Coupling& q : through_) net.connectCells(q.a, q.b, q.area, q.loss, q.len, q.m, h);
+    }
+    src.tipU[1] = src.tipQ[1] = 0;
+    for (int k = 0; k < spec.outlets(); ++k) {
+        if (!spec.straightPipe) net.connectVolume(net.left(iTip[k]), across(iMufB, side(k) * 0.42 * spec.mufflerWidth), 1.0f, 0.4f, 0.0f, h);
+        const PipeEnd mouth = net.right(iTip[k]);
+        const EndFlow f = net.connectAtmosphere(mouth, pa, Ta, 1.0f, 0.3f, radTip_[k], h);
+        src.tipU[k] = -f.vel;
+        src.tipQ[k] = -f.vel * mouth.A;
+    }
+}
+
 void Engine::gasStep(float h) {
     net.primitives();
     net.predict(h);
     net.fluxes();
     for (int id : chambers_) { net.setWall(net.left(id)); net.setWall(net.right(id)); }
 
-    if (spec.machine == Machine::Civic) airCivic(h); else airLfa(h);
+    if (spec.machine == Machine::Civic) airCivic(h); else if (spec.machine == Machine::V4r) airV4r(h); else airLfa(h);
     const float pa = float(ctl.pAmb);
     const Pipe& pl = net.pipes[iPlenum];
     // The tank's panels feel the pressure along its whole length: waves that slosh from end to end cancel out on them.
@@ -413,7 +511,13 @@ void Engine::gasStep(float h) {
     const double X = 0.10 + 0.22 * clampv((330.0 - thermal.head[0]) / 60.0, 0.0, 1.0);
     for (int i = 0; i < spec.cylinders; ++i) {
         Cylinder& c = cyl[i];
-        net.connectVolume(net.left(iTrumpet[i]), plenumCell[i], 1.0f, 0.06f, 0.0f, h);
+        net.connectVolume(net.left(iHorn[i] >= 0 ? iHorn[i] : iTrumpet[i]), plenumCell[i], 1.0f, 0.06f, 0.0f, h);
+        if (iHorn[i] >= 0) {
+            // Down, the horn lengthens the trumpet. Raised, the trumpet breathes from the air box through its own mouth, freely
+            // as soon as the gap is as large as its bore
+            const float gap = float(4.0 * spec.hornRise / spec.trumpetDia * ecu.intakeFlap);
+            net.connectGap(net.right(iHorn[i]), net.left(iTrumpet[i]), plenumCell[i], std::min(gap, 1.0f), 0.10f, h);
+        }
         if (single) {
             const PipeEnd r = net.right(iTrumpet[i]);
             net.connectMerge(&r, 1, net.left(iPort[i]));
@@ -442,7 +546,7 @@ void Engine::gasStep(float h) {
     }
     if (!single) src.throttleU = uth / spec.cylinders;
 
-    if (spec.machine == Machine::Civic) exhaustCivic(h); else exhaustLfa(h);
+    if (spec.machine == Machine::Civic) exhaustCivic(h); else if (spec.machine == Machine::V4r) exhaustV4r(h); else exhaustLfa(h);
     net.update(h);
 }
 
@@ -490,7 +594,7 @@ void Engine::crankStep(double h) {
         fTotal += Tf;
         // Valve gear: spring torque returned to the cam nose, friction at the follower.
         const double Tv = 2.0 * (c.inV.contact * c.inSlope + c.exV.contact * c.exSlope);
-        const double Tvf = 2.0 * (c.inV.contact + c.exV.contact) * spec.followerMu * 0.050 * std::tanh(w / 1.5);
+        const double Tvf = 2.0 * (std::fabs(c.inV.contact) + std::fabs(c.exV.contact)) * spec.followerMu * 0.050 * std::tanh(w / 1.5);
         tq[1] -= Tv + Tvf;
         fTotal += Tvf;
         valveFriction_ += Tvf * std::fabs(w) * h;
@@ -611,9 +715,10 @@ void Engine::cylinderStep(Cylinder& c, const EndFlow& in, const EndFlow& ex, dou
         if (std::fabs(aEx) > 0.5 * std::max(spec.exhaust.duration, spec.exhaustLow.duration) * kDeg) c.exHigh = ecu.vtec;
     }
     lobe(c, false).eval(aIn, c.inCam, c.inSlope);
-    c.inV.step(spec.intake, c.inCam, c.inSlope * w, 0.0, h);
+    const double closer = spec.desmo ? spec.closerStiff : 0.0;
+    c.inV.step(spec.intake, c.inCam, c.inSlope * w, 0.0, h, closer, spec.closerGap);
     lobe(c, true).eval(aEx, c.exCam, c.exSlope);
-    c.exV.step(spec.exhaust, c.exCam, c.exSlope * w, -std::max(0.0, c.p - double(net.p[net.pipes[iPrimary[i]].o])) * circArea(spec.exhaust.dia) * (c.exV.y < 1e-3 ? 1.0 : 0.3), h);
+    c.exV.step(spec.exhaust, c.exCam, c.exSlope * w, -std::max(0.0, c.p - double(net.p[net.pipes[iPrimary[i]].o])) * circArea(spec.exhaust.dia) * (c.exV.y < 1e-3 ? 1.0 : 0.3), h, closer, spec.closerGap);
     if (c.inV.seatHit > 0) { src.mechanical += float(c.inV.seatHit * spec.intake.mass); c.inV.seatHit = 0; }
     if (c.exV.seatHit > 0) { src.mechanical += float(c.exV.seatHit * spec.exhaust.mass); c.exV.seatHit = 0; }
 
@@ -740,7 +845,7 @@ void Engine::slowStep(double h) {
         // The revs of an engine that the driver has disconnected say nothing about the gear: wait until the clutch has gripped
         clutchFoot_ = ctl.clutch >= 0.05 ? 0.4 : clutchFoot_ - h;
         if (ctl.autoShift && !car.shifting() && clutchFoot_ <= 0) {
-            const double up = lerpv(2700.0, 0.992 * spec.redline, std::pow(ctl.pedal, 1.3)), dn = lerpv(1500.0, spec.kickdownRpm, ctl.pedal * ctl.pedal);
+            const double up = lerpv(spec.strollUp, 0.992 * spec.redline, std::pow(ctl.pedal, 1.3)), dn = lerpv(spec.strollDown, spec.kickdownRpm, ctl.pedal * ctl.pedal);
             if (car.gear == 0 && ctl.pedal > 0.01 && ecu.running) car.request(1);
             else if (car.gear > 0 && car.gear < 6 && rpm() > up && car.slip < 0.2) car.request(car.gear + 1);
             else if (car.gear > 1 && rpm() < dn) car.request(car.gear - 1);
@@ -792,7 +897,7 @@ void Engine::slowStep(double h) {
         for (int k = 0; k < tr.n; ++k) net.Tw[tr.o + k] = float(ctl.Tamb + 8.0);
     }
     for (int b = 0; b < spec.banks; ++b) {
-        const Pipe& e = net.pipes[iExh[b]];
+        const Pipe& e = net.pipes[spec.machine == Machine::V4r ? iSecondary[b] : iExh[b]];
         double T = 0; int n = 0;
         for (int k = 0; k < e.n; ++k) if (net.lin[e.o + k] > 500) { T += net.Tw[e.o + k]; ++n; }
         catT[b] = n ? T / n : ctl.Tamb;
@@ -823,6 +928,13 @@ void Engine::mountStep(double h) {
         F[1] += fy; F[2] += fz;
         M[0] += -cy * fz; M[1] += -X * fz; M[2] += X * fy;
     }
+    if (spec.crankBalance > 0)          // counterweights opposite the pins take up the first order of a 90-degree V
+        for (int t = 0; t < spec.throws; ++t) {
+            const double pin = th[2 + t] + pinAngle0(spec, t), f = -spec.crankBalance * m * spec.crankR() * w * w;
+            const double fy = f * std::cos(pin), fz = -f * std::sin(pin), X = (spec.midThrow() - t) * spec.borePitch - cx;
+            F[1] += fy; F[2] += fz;
+            M[1] += -X * fz; M[2] += X * fy;
+        }
     static constexpr double alphaTau = 0.004;
     static thread_local double wPrev = 0, alpha = 0;
     alpha += ((w - wPrev) / h - alpha) * std::min(1.0, h / alphaTau);

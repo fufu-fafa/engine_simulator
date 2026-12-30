@@ -4,7 +4,7 @@
 // Every dimension the simulator and the geometry generator share.
 //
 // Provenance tags:
-//   [P] published: by the manufacturer (2009 press kit / spec sheet), or for the Civic by whoever is named beside it
+//   [P] published: by the manufacturer (2009 press kit / spec sheet), or for the Civic and the Ducati by whoever is named beside it
 //   [D] derived from published values
 //   [E] engineering estimate: not published, typical for an engine of this class
 //   [F] fitted: not published, found by tools/fit.cpp so that the simulated full-load curve
@@ -17,7 +17,7 @@ constexpr int kMaxBanks = 2;
 constexpr int kMaxThrows = 5;
 constexpr int kMaxTips = 3;
 
-enum class Machine : uint8_t { Lfa, Civic };      // decides how the pipes are laid out and what the car around them looks like
+enum class Machine : uint8_t { Lfa, Civic, V4r };      // decides how the pipes are laid out and what the car, or the motorcycle, around them looks like
 
 struct ValveSpec {
     double dia;        // head diameter, m (two valves per cylinder)
@@ -44,7 +44,7 @@ struct EcuMap {
     double richRpm;                                 // above this speed extra fuel cools the exhaust
     double idleAir, idleLearn;                      // how far the plates have to open to idle, and how fast that may be learned, against the LFA's ten
 };
-extern const EcuMap kLfaMap, kCivicMap;             // in ecu.cpp
+extern const EcuMap kLfaMap, kCivicMap, kV4rMap;    // in ecu.cpp
 
 struct EngineSpec {
     Machine machine = Machine::Lfa;
@@ -58,12 +58,14 @@ struct EngineSpec {
     // cylinders on one crank pin fire exactly one bank angle (72 deg) apart, which is the only way a
     // common-pin 72-degree V10 can be even firing.
     int firingOrder[kMaxCyl] = {1, 2, 3, 4, 7, 8, 9, 10, 5, 6};
+    double pinGap = 0;               // crank degrees from the first pin's firing to the second's; 0 = the pins fire evenly spread
     double bore = 0.0880;            // [P]
     double stroke = 0.0790;          // [P]
     double bankAngle = 72.0;         // [P] degrees
     double compression = 12.0;       // [P]
     double redline = 9000.0;         // [P] rpm
     double fuelCut = 9500.0;         // [P] rpm
+    double topCut = 0;               // rpm: a higher limit in the last gear, and on the dyno; 0 = the same in every gear
     double idleRpm = 950.0;          // [E]
     double rodLength = 0.1400;       // [E]
     double borePitch = 0.0970;       // [E]
@@ -82,6 +84,7 @@ struct EngineSpec {
     double inertiaFly = 0.158;       // [F] flywheel, clutch and torque-tube shaft: gives the published 0.6 s to 9,000 rpm
     double inertiaDamper = 0.0060;
     double inertiaFront = 0.0060;    // cams, chain drive and pumps, referred to the crank
+    double crankBalance = 0;         // counterweight at each pin beyond that for the rods' big ends, as a share of one cylinder's reciprocating mass
     double crankStiff = 1.15e6, noseStiff = 0.8e6, flyStiff = 1.6e6;     // [E] N m/rad from throw to throw, to the front hub, to the flywheel
 
     // --- Friction and pumps ---------------------------------------------------------------
@@ -91,6 +94,8 @@ struct EngineSpec {
     double followerMu = 0.0085;      // [E] friction where the cam works the valve: a DLC-coated finger
     double electrics = 620.0, fanPower = 340.0;                          // [E] W; each fan
     double starterTorque = 190.0;    // [E] N m at the crank, stalled
+    double idleLate = 0;             // crank degrees by which burning is put off at idle: that takes more air, which leaves less room for old gas
+    double startedRpm = 560.0;       // it runs by itself from here on, and the starter can be let go
     double oilPump = 9.0e-6;         // [E] m^3 per crank turn
     double oilLeak = 1.15e-11, oilJets = 4.8e-7;                         // [E] what the bearings and the piston jets let through
     double oilGrade = 1.0;           // viscosity against a 5W-50
@@ -103,6 +108,10 @@ struct EngineSpec {
     double exhaustAngle = 13.5;      // [E]
     double inPhaseMin = 88.0, inPhaseMax = 132.0;    // [E] intake lobe centre, deg ATDC (VVT-i range)
     double exPhaseMin = 92.0, exPhaseMax = 128.0;    // [E] exhaust lobe centre, deg BTDC
+    // Desmodromic: a second lobe and rocker pull every valve shut again, and there is no spring to speak of. The closing
+    // rocker takes hold once the valve lags its opening lobe by the clearance
+    bool desmo = false;
+    double closerGap = 0.10e-3, closerStiff = 6.0e6;  // m, N/m
     // VTEC: below this speed a pair of milder lobes works the valves, above it oil pressure locks in the lobes given
     // with the valves. 0 = one set of lobes for all speeds
     double vtecRpm = 0;
@@ -114,11 +123,14 @@ struct EngineSpec {
     double portDia = 0.0435;         // [E] equivalent port diameter at the valves
     double throttleDia = 0.0492;     // [F]
     double trumpetDia = 0.0530;      // [E] at the bellmouth
+    // Variable-length trumpets (Ducati only): a second horn sits on each fixed one and is raised off it at high revs
+    double hornLen = 0, hornRise = 0, hornRpm = 0;    // m; how far it is raised, m; from what speed
     double plenumVol = 0.0132;       // [E] m^3
     double plenumLen = 0.500;
     double ductLen = 0.30, ductDia = 0.078;
     double airboxVol = 0.0120;       // each
     double snorkelLen = 0.30, snorkelDia = 0.062;     // primary inlet, always open
+    double ramGain = 0;              // [E] share of the oncoming air's dynamic pressure that arrives in the inlets
     double snorkel2Len = 0.14, snorkel2Dia = 0.074;   // secondary inlet
     double secondaryPortRpm = 3000.0;                 // [P] opens above this speed
     double porousWall = 6000.0;      // [E] flow resistance of the primary inlet's porous duct ([P] that it is porous), Pa s/m
@@ -150,6 +162,7 @@ struct EngineSpec {
     bool straightPipe = false;
     double openTailLen = 0.388;      // [E] from where the main silencer ended to the mouth of such a pipe
     int tips = 3;                    // [P] outlets with the silencers in place
+    int openTips = 0;                // outlets without them; 0 = one for every bank
     double airPump = 4.0e-3;         // [E] secondary air after a cold start, kg/s per bank
     // Four into two into one (Civic only). The pipe behind it runs through a resonator and a muffler, both packed tubes
     double primaryDia2 = 0, secondaryLen = 0, secondaryDia = 0, collectorDia = 0;
@@ -195,6 +208,12 @@ struct EngineSpec {
     double shiftTime = 0.20;         // [P] upshift, s
     double launchRpm = 4300.0;       // [E] held on the brake, ready to go
     double kickdownRpm = 5200.0;     // [E] flat out the automatic changes down below this
+    double quickest = 16000.0;       // [E] rpm/s: the steepest climb the rev limiter has to look ahead for
+    double jitter = 1.0;             // how hard the firing pulses jerk the crank along, against the LFA's: steady running is judged by it
+    double strollUp = 2700.0, strollDown = 1500.0;    // [E] rpm: where it changes with hardly any throttle
+    double biteRpm = 1150.0, biteRise = 2700.0;       // [E] the clutch bites around this speed, and so much higher at full throttle
+    double gripRpm = 1500.0, dragRpm = 1050.0;        // [E] turning this fast by the wheels it closes for good; and without throttle it lets go
+    bool wheelies = false;           // strong and short enough to lift its front wheel: the electronics have to hold it down
 
     // --- On its mounts --------------------------------------------------------------------
     double mountMass = 330.0;                                             // [E] kg, everything that shakes with the engine
@@ -204,6 +223,7 @@ struct EngineSpec {
     double blockVoice = 1.0;         // how much of the block's noise gets out, against the LFA's insulated engine bay
     double tolerance = 1.0;          // [E] how much the cylinders differ from one another; 0 makes them identical
     double fuelRON = 100.0;
+    bool knockLimited = false;       // compressed so highly that at full load knock sets the spark, not the best phasing of the burn
 
     // --- Derived --------------------------------------------------------------------------
     double crankR() const { return 0.5 * stroke; }
@@ -214,11 +234,12 @@ struct EngineSpec {
     double recipMass() const { return pistonMass + wristMass + rodSmallFrac * rodMass; }
     double rotMass() const { return (1.0 - rodSmallFrac) * rodMass; }
     double deckHeight() const { return crankR() + rodLength + compHeight; }
-    int outlets() const { return straightPipe ? banks : tips; }
+    int outlets() const { return straightPipe ? (openTips ? openTips : banks) : tips; }
     int fly() const { return 2 + throws; }           // the flywheel's place in the crank's chain of masses
     double midThrow() const { return 0.5 * (throws - 1); }
-    double sweepTop() const { return fuelCut - 100.0; }       // as far as a dyno sweep can go
-    double holdTop() const { return fuelCut - (cylinders < 8 ? 300.0 : 100.0); }     // and the brake can hold: few cylinders tug at it
+    double limit() const { return topCut > 0 ? topCut : fuelCut; }      // the highest the engine ever turns
+    double sweepTop() const { return limit() - 100.0; }       // as far as a dyno sweep can go
+    double holdTop() const { return limit() - (cylinders < 8 ? 300.0 : 100.0); }     // and the brake can hold: few cylinders tug at it
     double camCentre(bool exhaust) const { return exhaust ? 0.5 * (exPhaseMin + exPhaseMax) : 0.5 * (inPhaseMin + inPhaseMax); }
 };
 
@@ -315,7 +336,7 @@ inline EngineSpec civicK24() {
     s.downforce = 0.10; s.drivenBrake = 0.68;                                             // [E]
     s.tyreGrip = 1.40;                     // [E] Toyo R888 [P b]
     s.wheelInertia = 1.0; s.gearInertia = 0.006; s.driveline = 0.95; s.clutchTorque = 400;                  // [E]
-    s.shiftTime = 0.35; s.launchRpm = 4500; s.kickdownRpm = 4400;                         // [E] by hand
+    s.shiftTime = 0.35; s.launchRpm = 4500; s.kickdownRpm = 4400; s.quickest = 24000;     // [E] by hand
 
     // --- Stiff race mounts, balance shafts gone with the stock oil pump [P a] ----------------------------------------------
     s.mountMass = 200;                                                                    // [E]
@@ -326,7 +347,128 @@ inline EngineSpec civicK24() {
     return s;
 }
 
-inline EngineSpec specOf(Machine m) { return m == Machine::Civic ? civicK24() : EngineSpec{}; }
+// Ducati Panigale V4 R, model year 2019: the 998 cc homologation special for the Superbike World Championship, with the
+// Desmosedici Stradale R engine. Sources of what is tagged [P], more in the README:
+//   a  Ducati's brochure for the 2019 model
+//   b  mcnews.com.au and Cycle News on the launch, after Ducati's press kit
+//   c  Cycle World, "Desmo or Not?": the 1,103 cc Desmosedici Stradale it is derived from, taken apart in words
+//   d  Motorcycle.com on the same engine's launch: which cylinder fires when
+//   e  MotoStatz, who timed one and quote its speed in every gear
+//   f  TopSpeed and ThrottleCraze, who quote Ducati's data sheet for the 2019 V4 R; the horns' lengths are those of the
+//      Streetfighter V4
+//   g  TotalMotorcycle, who quote Ducati's press kit for the 1,103 cc engine: air box, camshaft drive, sump
+// The crank lies across the bike and turns against its wheels. In here X points along it to the left of the bike, where
+// the alternator is, and Z ahead. Bank 0 is the front one, 42 degrees above the horizontal [P d]; bank 1 leans back.
+inline EngineSpec panigaleV4R() {
+    EngineSpec s;
+    s.machine = Machine::V4r;
+    s.name = "Ducati Panigale V4 R";
+    s.map = &kV4rMap;
+    // Twin Pulse: front left at 0, rear left at 90, front right at 290, rear right at 380 degrees [P b, d]. That is two pins
+    // 70 degrees apart, each with a front and a rear cylinder. The numbers are this program's: 1 front left, 2 rear left,
+    // 3 front right, 4 rear right
+    s.cylinders = 4; s.banks = 2; s.throws = 2; s.bankAngle = 90; s.pinGap = 290;         // [P a, b]
+    for (int k = 0; k < kMaxCyl; ++k) s.firingOrder[k] = k < 4 ? k + 1 : 0;
+    s.bore = 0.0810; s.stroke = 0.0484; s.compression = 14.0;                             // [P a, b]
+    s.redline = 15500;                     // [E]
+    s.fuelCut = 16000; s.topCut = 16500;   // [P a] the higher one in sixth
+    s.idleRpm = 1650;                      // [E]
+    s.rodLength = 0.1043;                  // [P b]
+    s.compHeight = 0.0270; s.borePitch = 0.0980; s.wristDia = 0.0180;                     // [E] a timing gear or chain fits between the bores
+    s.pinDia = 0.0340; s.mainDia = 0.0375; // [P c]
+    s.rodWidth = 0.0185;                   // [E]
+
+    // [E] Ducati says only what it saved: 1,100 g at the crank, 100 g at every rod (titanium) [P a]
+    s.pistonMass = 0.205; s.wristMass = 0.042; s.rodMass = 0.255; s.rodSmallFrac = 0.30;
+    s.inertiaCrank = 0.0072;
+    s.inertiaFly = 0.0062;                 // primary gear, and gearbox shaft with the dry clutch at 1 / 1.8 of the speed
+    s.inertiaDamper = 0.0010; s.inertiaFront = 0.0030;      // no damper as such: the end of the crank; alternator rotor, cams and pumps
+    s.crankBalance = 1.0;                  // [D] cancels the first order altogether, as only a 90-degree V allows
+    s.crankStiff = 0.55e6; s.noseStiff = 0.35e6; s.flyStiff = 0.50e6;                     // [E]
+
+    // [E] three plain main bearings and four big ends, but at twice the LFA's speed; one feed and three return pumps [P c]
+    s.bearingDrag = 0.215; s.bearingFixed = 0.40; s.bearingRise = 0.30; s.windage = 1.9;
+    s.waterDrag = 0.35; s.waterDragRise = 0.40; s.followerMu = 0.0085;
+    s.electrics = 280; s.fanPower = 120; s.starterTorque = 62; s.startedRpm = 1150;
+    s.idleLate = 50;                       // [E] camshafts that cannot be turned overlap as much at idle as at full power
+    s.oilPump = 3.6e-6; s.oilLeak = 8.0e-12; s.oilJets = 3.0e-7; s.oilGrade = 0.85; s.crankVacuum = 6e3;
+
+    // --- Desmodromic valve gear --------------------------------------------------------------------------------------
+    // [P c] of the 1,103 cc engine: open from 18 before to 57.5 after and from 60 before to 27 after dead centre, lift 12.4
+    // and 10.8 mm. Nobody says at what lift those angles were taken; here it is 0.3 mm [F], which makes this model's lobes
+    // 295 and 310 degrees long from seat to seat. The R has more lift [P a], how much more is [E]
+    s.intake = {0.0340, 0.0132, 295.0, 0.036, 1.5e3, 28.0, 0.853, 2.95, 0.0050};          // [P b] 34 mm, titanium; [F] flow
+    s.exhaust = {0.0275, 0.0113, 310.5, 0.037, 1.5e3, 28.0, 0.785, 2.95, 0.0050};         // [P b] 27.5 mm, steel; [F] flow
+    s.desmo = true;
+    s.intakeAngle = 12.0; s.exhaustAngle = 13.5;                                          // [P c]
+    s.inPhaseMin = s.inPhaseMax = 109.75; s.exPhaseMin = s.exPhaseMax = 106.5;            // [P c] fixed
+
+    // --- Intake: ram ducts, air box, a throttle for every cylinder with a horn that is raised off it at high revs -------
+    s.throttleDia = 0.0560;                // [P a] oval, of this equivalent diameter
+    s.portLen = 0.123; s.portDia = 0.0418; // [F]
+    s.trumpetLen = 0.0715; s.hornLen = 0.055;               // [P f] 25 mm raised and 80 mm lowered, plus 46 mm of throttle body [F]
+    s.hornRise = 0.030; s.hornRpm = 13250; // [E], [F]
+    s.trumpetDia = 0.0600;                 // [E]
+    s.plenumVol = 0.0105; s.plenumLen = 0.300; s.airboxVol = 0.0023;                      // [P g] 12.8 litres together, [E] behind and ahead of the filter
+    s.snorkelLen = 0.42; s.snorkelDia = 0.0680; s.ramGain = 0.7;                          // [E], [F], [E] each of the two ducts from the nose
+    s.secondaryPortRpm = 0; s.tankGive = 0.4e-4; s.tankVoice = 0.6;                       // [E]
+
+    // --- Exhaust: 4 into 2 into 1 into 2, two catalysts [P f]; silencer under the engine ----------------------------------
+    s.primaryDia = 0.0360; s.primaryLen = 0.4758;                                         // [F]
+    s.secondaryDia = 0.0527; s.secondaryLen = 0.428;                                      // [F]
+    s.collectorLen = 0.070; s.pipeDia = 0.0660; s.pipeLen = 0.094;                        // [E], [F], [F]
+    s.catStart = 0.252; s.catLen = 0.070; s.catDia = 0.0822;                              // [F], [E], [F] one in each secondary
+    s.mufflerVol = 0.0062; s.mufflerWidth = 0.300; s.mufflerIn = 0.55; s.mufflerMid = 0.45;                 // [E]
+    s.throughLen = 0.110; s.throughHoles = 0.22; s.transferLen = 0.060; s.transferDia = 0.0360;             // [E]
+    s.tips = 2; s.tipLen = 0.110; s.tipDia = 0.0487;                                      // [P f], [E], [F]
+    s.exhaustValveRpm = 6000;              // [E]
+    s.openTips = 1; s.openTailLen = 0.300; // [E]
+    s.subLen = 0; s.subVol = 0; s.airPump = 0;
+
+    // --- Cooling and oil: a radiator in the nose with the oil cooler below it, semi-dry sump [P c] ------------------------
+    s.radiators = 1; s.radWidth = 0.400; s.radHeight = 0.290; s.radDepth = 0.036;         // [E]
+    s.radWater = 0.7e-3; s.ramShare = 0.30; s.waterPump = 1.9e-3; s.hoseVol = 0.25e-3;    // [E]
+    s.coolantVol = 0.0030; s.coolantAir = 0.35e-3; s.thermostatOpen = 348.15; s.thermostatFull = 361.15;    // [E]
+    s.oilVol = 0.0034; s.oilFlowRef = 6.0e-4; s.oilCoolMin = 10.0; s.oilCoolMax = 330.0; s.oilWater = 160.0;                // [E]
+
+    // --- Motorcycle -----------------------------------------------------------------------------------------------------
+    s.mass = 193.0 + 80.0;                 // [P a] kerb + rider
+    s.cd = s.cdWing = 0.56; s.frontal = 0.62;               // [E], [F] with the rider down behind the screen, for the timed 198 mph [e]
+    s.tyreRadius = 0.3357;                 // [D] from the speeds in every gear [e]
+    const double gears[6] = {38.0 / 14, 36.0 / 17, 33.0 / 19, 32.0 / 21, 30.0 / 22, 30.0 / 24};             // [P f], and they fit [e]
+    for (int k = 0; k < 6; ++k) s.gears[k] = gears[k];
+    s.primaryGear = 1.80; s.finalDrive = 42.0 / 15;         // [P f, b]
+    s.rearWeight = 0.50; s.wheelbase = 1.471; s.cgHeight = 0.66;                          // [E], [P], [E] with the rider
+    s.wheelies = true;
+    s.downforce = 0.0; s.drivenBrake = 0.08;                // [E] the wings press on the front wheel; hardly any braking is done behind
+    s.tyreGrip = 1.45;                     // [E]
+    s.wheelInertia = 0.32; s.gearInertia = 0.0012; s.driveline = 0.93; s.clutchTorque = 260;                // [E]; the model counts two wheels
+    s.shiftTime = 0.070;                   // [E] with the quick-shifter
+    s.launchRpm = 9000; s.kickdownRpm = 9000; s.strollUp = 5000; s.strollDown = 2900;     // [E]
+    s.quickest = 70000; s.jitter = 6.0;    // [E] a crank as light as this one
+    s.biteRpm = 2300; s.biteRise = 6000; s.gripRpm = 3000; s.dragRpm = 1850;              // [E]
+
+    // --- The engine is part of the frame -----------------------------------------------------------------------------------
+    s.mountMass = 95;                                                                     // [E]
+    const double I[3] = {2.4, 3.6, 3.4}, k[3] = {1.8e6, 2.6e6, 1.8e6}, twist[3] = {9e4, 1.4e5, 1.4e5};      // [E]
+    for (int j = 0; j < 3; ++j) { s.mountInertia[j] = I[j]; s.mountStiff[j] = k[j]; s.mountTwist[j] = twist[j]; }
+    s.blockVoice = 1.8;                    // [E] nothing but a thin fairing around it
+    s.fuelRON = 98.0;                      // [E]
+    s.knockLimited = true;                 // [D] 14 to 1
+    return s;
+}
+
+// Published figures of the Panigale V4 R, for validation only
+struct V4rData {
+    static constexpr double powerKW = 162.0, powerRpm = 15250.0, torqueNm = 112.0, torqueRpm = 11500.0;          // (a) as sold
+    static constexpr double raceKW = 174.0, raceRpm = 15500.0, raceNm = 119.0, raceNmRpm = 11750.0;              // (a) with the full racing exhaust
+    // Cycle World's dynamometer, October 2019: 203.99 hp at 15,820 rpm and 76.65 lb-ft at 12,300 at the rear wheel
+    static constexpr double wheelKW = 152.1, wheelRpm = 15820.0, wheelNm = 103.9, wheelNmRpm = 12300.0;
+    static constexpr double wheelShare = wheelKW / powerKW;                                                       // [D]
+    static constexpr double to200 = 7.09, quarter = 9.95, topSpeed = 319.0;                                       // (e) s, s, km/h
+};
+
+inline EngineSpec specOf(Machine m) { return m == Machine::Civic ? civicK24() : m == Machine::V4r ? panigaleV4R() : EngineSpec{}; }
 
 // What is known about the Civic's results, for validation only. Only the power at the wheels was published for this very car.
 struct CivicData {
@@ -370,7 +512,7 @@ inline CylLayout cylLayout(const EngineSpec& s, int i) {
 // would in metal.
 inline double fireAngle(const EngineSpec& s, int i) {
     const CylLayout c = cylLayout(s, i);
-    return (c.fireIndex / s.banks) * (720.0 / s.throws) * kDeg + (c.bank ? s.bankAngle * kDeg : 0.0);
+    return (c.fireIndex / s.banks) * (s.pinGap > 0 ? s.pinGap : 720.0 / s.throws) * kDeg + (c.bank ? s.bankAngle * kDeg : 0.0);
 }
 
 // Crank pin angle of throw t, measured from vertical in the direction of rotation, at theta = 0.

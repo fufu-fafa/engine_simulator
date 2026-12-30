@@ -2,8 +2,9 @@
 
 A real-time simulation of a 4.8-litre, 72-degree V10 built to the published specification of the Lexus LFA's
 1LR-GUE, with its intake, exhaust, cooling, oil and drivetrain. A second program, `k24sim`, does the same for a 1993 Honda
-Civic with a K24 in it, after a [race car that really was built](#the-civic). Written in C++20. The 3D model, the physics
-and the sound are all generated from one table of dimensions for each car ([src/core/spec.h](src/core/spec.h)): there are
+Civic with a K24 in it, after a [race car that really was built](#the-civic), and a third, `v4rsim`, for the desmodromic V4 of
+the [Ducati Panigale V4 R](#the-panigale). Written in C++20. The 3D model, the physics
+and the sound are all generated from one table of dimensions for each machine ([src/core/spec.h](src/core/spec.h)): there are
 no meshes, textures or recordings in this repository.
 
 ## Build and run
@@ -16,6 +17,7 @@ cmake -S . -B build
 cmake --build build -j
 ./build/v10sim      # the V10
 ./build/k24sim      # the Civic
+./build/v4rsim      # the Panigale V4 R
 ```
 
 Press **E** to start the engine and hold **Space** for full throttle. **?** lists every key. `--no-audio` runs it silently.
@@ -34,6 +36,9 @@ Things worth trying:
 - *Cool to ambient*, then start it cold.
 - In `k24sim`, *X-ray* shows VTEC at work: above 6,000 rpm the rocker between each pair joins the other two, and the tall
   middle lobe takes over.
+- In `v4rsim`, *X-ray* at 1/200 shows the two rockers of every valve: one pushes it open, the other, riding on a lobe of its
+  own, pulls it shut. There are no valve springs. Raise the rev limiter to 18,000 and no valve floats.
+- Its *Road*: hold the brake, open the throttle, let go. The electronics hold the front wheel down.
 
 ## What is simulated
 
@@ -50,6 +55,16 @@ Things worth trying:
 The numbers are the V10's. The Civic has 22 pipes and chambers (326 cells) and seven masses on its crank. Its one throttle
 feeds a plenum, so its engine management goes by the pressure in there; its valves have two sets of lobes; and its header
 joins four pipes into two and two into one.
+
+The Panigale has 29 pipes and chambers (228 cells) and five masses. What is its own:
+
+- **Desmodromic valves.** Each valve is held between two followers, one that opens and one that closes it, with a tenth of a
+  millimetre to spare. What they push and pull goes back into the camshaft's torque and friction.
+- **Twin Pulse firing.** The crank pins stand 70 degrees apart, so the cylinders fire at 0, 90, 290 and 380 degrees. The
+  counterweights cancel the first order of the shaking forces altogether.
+- **Movable intake horns** that lengthen the four trumpets by 55 mm until they are raised, leaving a gap for the air.
+- **A motorcycle around it**: weight moves to the rear wheel with acceleration and with the wind, wheelie control, a
+  quick-shifter, 500 rpm more in sixth gear, and ram air from the nose.
 
 ## How close is it?
 
@@ -145,6 +160,48 @@ packed tubes was never in the way. It is up to 8 dB louder, 127 dB two metres be
 There was no recording of this car to compare its sound with. The tests only ask for what any four-cylinder with even
 firing must do.
 
+### The Panigale
+
+The motorcycle is the V4 R of 2019, the 998 cc homologation special for the Superbike World Championship; there is no "V4 RR".
+A good deal about it is published: bore, stroke, compression, rods, valve sizes, throttles,
+the firing order in degrees, the rev limits, the gears. Valve timing, valve angles and the crank's journals are known for the
+1,103 cc engine it is derived from.
+
+| | Published | Simulated |
+| --- | --- | --- |
+| Power at 15,250 rpm | 162 kW (221 hp) | 163 kW |
+| Peak torque | 112 N m at 11,500 rpm | 109 N m at 11,400 rpm |
+| At the rear wheel, Cycle World's dynamometer | 152 kW at 15,820 rpm | 153 kW |
+| Top speed, timed by MotoStatz | 198 mph (319 km/h) | 319 km/h, on the limiter in sixth |
+| Quarter mile, likewise | 9.95 s at 159 mph (256 km/h) | 9.6 s at 258 km/h |
+| 0 to 200 km/h, likewise | 7.1 s | 6.1 s |
+
+The first two rows are not predictions: the ports, the trumpets' and pipes' lengths, the catalysts and the outlets were
+fitted to them, for want of published dimensions, and so was the lift (0.3 mm) at which the published valve timing is
+taken to hold. The share that reaches the rear wheel comes from the two dynamometer figures themselves. What was not fitted:
+
+- **The straight pipe**, with catalysts and silencer gone, gives 170 kW and 108 N m. Ducati quotes 174 kW and 119 N m for its
+  racing exhaust, which has its own pipes and its own engine map; this has neither.
+- **Loudness.** In the noise test done at the gate of race tracks, half a metre from the outlet and at half the revs, it
+  makes 107 dB(A). Owners of Panigale V4s report 103 to 107.
+- **The speed at the end of the quarter mile**, which goes by power and drag. The time is better than a rider's, as the
+  simulated one lets the clutch in perfectly.
+
+Where it strays: the power curve is flat from 14,500 rpm to the limiter and has its highest point near 16,300, a thousand
+later than Ducati's. The speed at which the horns are raised, 13,250 rpm, is where they stop being a loss in this simulation;
+Ducati does not say. How the pipes, the gearbox and the castings really lie in the frame is not published either: they are
+drawn to fit around the known layout.
+
+At 14 to 1 it runs at the edge of knock around its torque peak, and the engine management holds the spark back there; more
+octane in the left panel helps, less costs torque.
+
+With so light a crank and camshafts that cannot be turned, it wants to be treated like the real thing. It idles at 1,650 rpm on
+a late spark and lumpily, and the starter has to be held until it runs.
+
+There is no recording of it here to compare with. The tests ask for what the firing order prescribes instead: where the four
+exhausts meet, engine order 2, the note of an even-firing four, all but cancels, and order 1, the beat of a twin, leads.
+The rattle of the dry clutch is missing.
+
 Known simplifications: gas flow is one-dimensional, so there is no swirl or tumble field; each cylinder has two gas
 zones, not a resolved flame; metal temperatures are lumped except along the exhaust; the castings are
 original shapes drawn around the published layout, not measurements of the real parts. The firing order
@@ -159,17 +216,17 @@ src/core     physics, no graphics dependency
 src/geom     procedural geometry: signed-distance castings, sweeps, pipe routing
 src/render   OpenGL 4.1 renderer
 src/app      window, panels, simulation thread, audio
-tools        dyno, cam and throttle calibration, parameter fitting, WAV and screenshot rendering; -car civic for the Civic
+tools        dyno, cam and throttle calibration, parameter fitting, WAV and screenshot rendering; -car civic or -car v4r for the others
 tests        solver, engine, geometry, sound and robustness checks
 ```
 
-A third engine would need: a function like `civicK24()` in `src/core/spec.h` with its dimensions; an `EcuMap` in
+A fourth engine would need: a function like `civicK24()` in `src/core/spec.h` with its dimensions; an `EcuMap` in
 `src/core/ecu.cpp`, filled in with `tools/calibrate` (cam timing) and `tools/airmap` (air); a branch in
 `Engine::build` if its pipes are laid out differently, and one in `src/core/layout.h` for where things are; the castings and
 pipes in `src/geom`, where crank, pistons, valve gear and chains already follow the spec; and a program of its own in
 `CMakeLists.txt`, three lines like those of `k24sim`.
 
-On an M1 MacBook Air the full solver takes about 70 % of one core at 60 frames a second, the Civic's about half of that. If the processor becomes too
+On an M1 MacBook Air the full solver takes about 70 % of one core at 60 frames a second, the Civic's and the Panigale's about half of that. If the processor becomes too
 busy or too hot to keep up, the solver drops to 32,000 steps a second in mid-run, carrying the whole state over
 (*Solver* in the left panel). Torque stays within about 1 %.
 
@@ -196,5 +253,19 @@ Raceway](https://www.hybrid-racing.com/blogs/hybrid-racing/dave-pratte-s-k24-eg-
 [two](https://acurazine.com/forums/1g-tsx-performance-parts-modifications-126/stock-dyno-06-pwp-tsx-6-speed-manual-189-whp-148-9-ft-lbs-666732/)).
 The forum pages were read only in part, as a search engine quotes them.
 
+The Panigale: [Ducati's brochure for the 2019 V4 R](https://assets.ctfassets.net/x7j9qwvpvr5s/78niuHcRyAx4HTPXT5zi9K/1af1772ea08dc2f9f723a9ec43631a43/Panigale_V4R_MY2019_ENG.pdf);
+[MCNews](https://www.mcnews.com.au/2019-ducati-panigale-v4-r/) and
+[Cycle News](https://www.cyclenews.com/2018/11/article/2019-ducati-panigale-v4-r-first-look/) on its launch (rods, valves, ignition points);
+[Cycle World on the desmodromic Stradale engine](https://www.cycleworld.com/story/motorcycle-news/ducati-v-4-panigale-and-granturismo-engines-explained/)
+(valve timing and angles, crank pins and journals); [Motorcycle.com](https://www.motorcycle.com/manufacturer/ducati/ducati-desmosedici-stradale-v-4-engine-revealed.html)
+(which cylinder fires when); [Total Motorcycle](https://www.totalmotorcycle.com/motorcycles/2018/2018-ducati-desmosedici-stradale-v4-engine-review/)
+(air box, camshaft drive, sump); [TopSpeed](https://www.topspeed.com/motorcycles/motorcycle-reviews/ducati/2019-ducati-panigale-v4-r-ar184457.html) and
+[ThrottleCraze](https://www.throttlecraze.com/manufacturers/ducati/ducati-panigale-v4-r-2019-specifications/) (gears, exhaust layout);
+[Cycle World's dynamometer run](https://www.cycleworld.com/how-much-power-does-2019-ducati-panigale-v4-r-make/);
+[MotoStatz's timed runs](https://motostatz.com/ducati-panigale-vr-acceleation-top-speed/); owners on noise tests at
+[Ducati Forum UK](https://www.ducatiforum.co.uk/threads/v4-track-noise.74170/) and
+[ducatiforum.com](https://ducatiforum.com/t/v4-noise-level.31257/). Some of these were read only as a
+search engine quotes them.
+
 Third-party code, each under its own licence in `third_party/`: Dear ImGui, meshoptimizer, stb_image_write.
-Not affiliated with Toyota, Lexus, Yamaha, Honda or anyone else named here.
+Not affiliated with Toyota, Lexus, Yamaha, Honda, Ducati or anyone else named here.

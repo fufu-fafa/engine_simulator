@@ -16,7 +16,7 @@ struct Case {
 
 static std::string need(bool ok, const char* what, double v) { char b[120]; std::snprintf(b, sizeof b, "%s (got %.3g)", what, v); return ok ? "" : b; }
 
-int main(int argc, char** argv) {          // lfa or civic: only that car
+int main(int argc, char** argv) {          // lfa, civic or v4r: only that machine
     const std::string only = argc > 1 ? argv[1] : "";
     const auto t0 = std::chrono::steady_clock::now();
     auto at = [](Engine& e, double rpm, LoadMode m) { e.ctl.ignition = true; e.ctl.mode = m; e.ctl.dynoRpm = rpm; for (double& o : e.om) o = rpm * kRpm; };
@@ -28,7 +28,7 @@ int main(int argc, char** argv) {          // lfa or civic: only that car
         {"100 octane at the same point does not", [&](Engine& e) { at(e, 3000, LoadMode::DynoHold); e.ctl.pedal = 1; }, nullptr, 2.0, [](Engine&, double, int k, int) { return need(k < 25, "too much knock", k); }},
         {"limiter raised to 14,000 rpm floats the valves", [&](Engine& e) { at(e, 5000, LoadMode::Neutral); e.ctl.limiter = 14000; e.ctl.pedal = 1; }, nullptr, 2.5, [](Engine&, double m, int, int f) { return need(m > 10200 && f > 0, "expected valve float above 10,000 rpm", m); }},
         {"throttle slammed five times a second", [&](Engine& e) { at(e, 2000, LoadMode::Neutral); }, [](Engine& e, double t) { e.ctl.pedal = std::fmod(t, 0.2) < 0.1 ? 1 : 0; }, 3.0, nullptr},
-        {"cold start at -20 C", [&](Engine& e) { e.ctl.Tamb = 253.15; e.reset(false); e.ctl.ignition = true; }, [](Engine& e, double t) { e.ctl.starter = t < 4 && e.rpm() < 560; }, 7.0, [](Engine& e, double, int, int) { return need(e.rpm() > 900, "did not keep running", e.rpm()); }},
+        {"cold start at -20 C", [&](Engine& e) { e.ctl.Tamb = 253.15; e.reset(false); e.ctl.ignition = true; }, [](Engine& e, double t) { e.ctl.starter = t < 4 && e.rpm() < e.spec.startedRpm; }, 7.0, [](Engine& e, double, int, int) { return need(e.rpm() > 900, "did not keep running", e.rpm()); }},
         {"4,000 m altitude loses about 40 % of its torque", [&](Engine& e) { at(e, 6800, LoadMode::DynoHold); e.ctl.pedal = 1; e.ctl.pAmb = 61640; }, nullptr, 2.0, [](Engine& e, double, int, int) { return need(e.metrics.torque > 215 && e.metrics.torque < 315, "torque out of range", e.metrics.torque); }},
         {"mixture far too lean", [&](Engine& e) { at(e, 5000, LoadMode::DynoHold); e.ctl.pedal = 1; e.ctl.lambda = 1.4; }, nullptr, 2.0, [](Engine& e, double, int, int) { return need(e.metrics.torque < 400, "should be weak", e.metrics.torque); }},
         {"mixture far too rich", [&](Engine& e) { at(e, 5000, LoadMode::DynoHold); e.ctl.pedal = 1; e.ctl.lambda = 0.7; }, nullptr, 2.0, nullptr},
@@ -40,7 +40,7 @@ int main(int argc, char** argv) {          // lfa or civic: only that car
         {"2.9 litres, 8:1, wild cams, 60 degrees", [&](Engine& e) { at(e, 8500, LoadMode::DynoHold); e.ctl.pedal = 1; }, nullptr, 2.0, [](Engine& e, double, int, int) { return need(e.metrics.torque > 100, "should run", e.metrics.torque); }, small},
         {"straight pipes, full power: stronger than stock", [&](Engine& e) { at(e, 8000, LoadMode::DynoHold); e.ctl.pedal = 1; e.ctl.thermalRate = 25; }, nullptr, 2.0, [](Engine& e, double, int, int) { return need(e.metrics.torque > 472 && e.metrics.torque < 515, "torque out of range", e.metrics.torque); }, open},
         {"straight pipes, bouncing off the limiter", [&](Engine& e) { at(e, 8000, LoadMode::Neutral); e.ctl.pedal = 1; }, nullptr, 3.0, [](Engine&, double m, int, int) { return need(m < 9750, "overshot the limiter", m); }, open},
-        {"straight pipes, cold start at -20 C", [&](Engine& e) { e.ctl.Tamb = 253.15; e.reset(false); e.ctl.ignition = true; }, [](Engine& e, double t) { e.ctl.starter = t < 4 && e.rpm() < 560; }, 7.0, [](Engine& e, double, int, int) { return need(e.rpm() > 900, "did not keep running", e.rpm()); }, open},
+        {"straight pipes, cold start at -20 C", [&](Engine& e) { e.ctl.Tamb = 253.15; e.reset(false); e.ctl.ignition = true; }, [](Engine& e, double t) { e.ctl.starter = t < 4 && e.rpm() < e.spec.startedRpm; }, 7.0, [](Engine& e, double, int, int) { return need(e.rpm() > 900, "did not keep running", e.rpm()); }, open},
         {"light solver, straight pipes", [&](Engine& e) { at(e, 8700, LoadMode::DynoHold); e.ctl.pedal = 1; }, nullptr, 1.5, nullptr, open},
         {"light solver, full power", [&](Engine& e) { at(e, 8700, LoadMode::DynoHold); e.ctl.pedal = 1; }, nullptr, 1.5, nullptr},
         {"clutch pressed at speed: revs free, then drives again", [&](Engine& e) { at(e, 4000, LoadMode::Road); e.ctl.autoShift = false; e.ctl.pedal = 0.6; e.car.gear = e.car.target = 3; e.car.clutch = 1; e.car.wheel = 4000 * kRpm / e.car.ratio(e.spec); e.car.v = e.car.wheel * e.spec.tyreRadius; },
@@ -93,7 +93,7 @@ int main(int argc, char** argv) {          // lfa or civic: only that car
         {"Civic, 1.8 litres, 8:1, long pipes, late VTEC", [&](Engine& e) { at(e, 7800, LoadMode::DynoHold); e.ctl.pedal = 1; }, nullptr, 2.0, [](Engine& e, double, int, int) { return need(e.metrics.torque > 100, "should run", e.metrics.torque); }, k24small},
         {"Civic, straight pipe, full power", [&](Engine& e) { at(e, 7600, LoadMode::DynoHold); e.ctl.pedal = 1; e.ctl.thermalRate = 25; }, nullptr, 2.0, [](Engine& e, double, int, int) { return need(e.metrics.torque > 235 && e.metrics.torque < 275, "torque out of range", e.metrics.torque); }, k24open},
         {"Civic, straight pipe, bouncing off the limiter", [&](Engine& e) { at(e, 7000, LoadMode::Neutral); e.ctl.pedal = 1; }, nullptr, 3.0, [](Engine&, double m, int, int) { return need(m < 8450, "overshot the limiter", m); }, k24open},
-        {"Civic, straight pipe, cold start at -20 C", [&](Engine& e) { e.ctl.Tamb = 253.15; e.reset(false); e.ctl.ignition = true; }, [](Engine& e, double t) { e.ctl.starter = t < 4 && e.rpm() < 560; }, 7.0, [](Engine& e, double, int, int) { return need(e.rpm() > 900, "did not keep running", e.rpm()); }, k24open},
+        {"Civic, straight pipe, cold start at -20 C", [&](Engine& e) { e.ctl.Tamb = 253.15; e.reset(false); e.ctl.ignition = true; }, [](Engine& e, double t) { e.ctl.starter = t < 4 && e.rpm() < e.spec.startedRpm; }, 7.0, [](Engine& e, double, int, int) { return need(e.rpm() > 900, "did not keep running", e.rpm()); }, k24open},
         {"light solver, Civic, full power", [&](Engine& e) { at(e, 7600, LoadMode::DynoHold); e.ctl.pedal = 1; }, nullptr, 1.5, [](Engine& e, double, int, int) { return need(e.metrics.torque > 230 && e.metrics.torque < 270, "torque out of range", e.metrics.torque); }, k24},
         {"light solver, Civic, straight pipe", [&](Engine& e) { at(e, 7600, LoadMode::DynoHold); e.ctl.pedal = 1; }, nullptr, 1.5, nullptr, k24open},
         {"Civic, pedal lifted in second: fuel cut, then idle", [&](Engine& e) { at(e, 4500, LoadMode::Road); roll(e, 2, 4500); e.ctl.pedal = 1; }, [](Engine& e, double t) { e.ctl.pedal = t < 1.3 ? 1 : 0; e.ctl.brake = t > 2 ? 0.5 : 0; if (t > 1.6 && t < 2 && (!e.ecu.overrun || e.car.accel > -0.6)) e.ctl.limiter = 1; if (t > 2 && (e.rpm() < 1300 || t > 4.5)) e.ctl.clutch = 1; }, 8.0,
@@ -107,7 +107,45 @@ int main(int argc, char** argv) {          // lfa or civic: only that car
          [](Engine& e, double, int, int) { return need(e.rpm() - e.car.wheel * e.car.ratio(e.spec) / kRpm > 500 && e.car.clutchTorque > 100, "should slip and still pull", e.car.clutchTorque); }, k24},
     };
     cs.insert(cs.end(), civic.begin(), civic.end());
-    const auto skip = [&](const EngineSpec& s) { return only == (s.machine == Machine::Civic ? "lfa" : "civic"); };
+    // The Panigale: more than twice the speed, hardly any flywheel, and no way for a valve to float
+    const EngineSpec v4 = panigaleV4R();
+    EngineSpec v4open = v4, v4big = v4, v4small = v4; v4open.straightPipe = true;
+    v4big.stroke = 0.0535; v4big.primaryLen = 0.425; v4big.compression = 15; v4small.bore = 0.077; v4small.stroke = 0.044; v4small.compression = 10; v4small.primaryLen = 0.49; v4small.intake.duration = 320; v4small.exhaust.duration = 330;
+    const auto ride = [](Engine& e, int gear, double rpm) { e.ctl.autoShift = false; e.car.gear = e.car.target = gear; e.car.clutch = 1; e.car.wheel = rpm * kRpm / e.car.ratio(e.spec); e.car.v = e.car.wheel * e.spec.tyreRadius; };
+    const auto idles = [](const Engine& e) { return std::fabs(e.ecu.speed(e) - e.ecu.idleTarget) < 350; };
+    const std::vector<Case> bike = {
+        {"V4 R, 80 octane at full load knocks and is retarded", [&](Engine& e) { at(e, 7000, LoadMode::DynoHold); e.ctl.pedal = 1; e.spec.fuelRON = 80; }, nullptr, 2.0, [](Engine& e, double, int k, int) { double r = 0; for (double v : e.ecu.knockRetard) r += v / e.spec.cylinders; return need(k > 8 && r > 2, "expected knock and several degrees of retard", r); }, v4},
+        {"V4 R, its own fuel at the same point hardly does", [&](Engine& e) { at(e, 7000, LoadMode::DynoHold); e.ctl.pedal = 1; }, nullptr, 1.5, [](Engine& e, double, int, int) { double r = 0; for (double v : e.ecu.knockRetard) r += v / e.spec.cylinders; return need(r < 5, "too much knock", r); }, v4},
+        {"V4 R, limiter raised to 22,000 rpm: no valve floats", [&](Engine& e) { at(e, 9000, LoadMode::Neutral); e.ctl.limiter = 22000; e.ctl.pedal = 1; }, nullptr, 1.5, [](Engine&, double m, int, int f) { return need(m > 18500 && f == 0, "the desmo gear should follow at any speed", f ? f : m); }, v4},
+        {"V4 R, throttle slammed five times a second", [&](Engine& e) { at(e, 3000, LoadMode::Neutral); }, [](Engine& e, double t) { e.ctl.pedal = t > 1 && t < 4 && std::fmod(t, 0.2) < 0.1 ? 1 : 0; }, 6.5, [&](Engine& e, double, int, int) { return need(idles(e), "should be back at idle", e.rpm()); }, v4},
+        {"V4 R, cold start at -20 C", [&](Engine& e) { e.ctl.Tamb = 253.15; e.reset(false); e.ctl.ignition = true; }, [](Engine& e, double t) { e.ctl.starter = t < 4 && e.rpm() < e.spec.startedRpm; if (e.rpm() > e.spec.startedRpm) e.ctl.sweepFrom = 1; }, 5.0, [](Engine& e, double, int, int) { return need(e.rpm() > 1200, "did not keep running", e.rpm()); }, v4},
+        {"V4 R, 4,000 m altitude loses about 40 % of its torque", [&](Engine& e) { at(e, 11500, LoadMode::DynoHold); e.ctl.pedal = 1; e.ctl.pAmb = 61640; }, nullptr, 1.5, [](Engine& e, double, int, int) { return need(e.metrics.torque > 48 && e.metrics.torque < 74, "torque out of range", e.metrics.torque); }, v4},
+        {"V4 R, mixture far too lean", [&](Engine& e) { at(e, 9000, LoadMode::DynoHold); e.ctl.pedal = 1; e.ctl.lambda = 1.4; }, nullptr, 1.5, [](Engine& e, double, int, int) { return need(e.metrics.torque < 78, "should be weak", e.metrics.torque); }, v4},
+        {"V4 R, mixture far too rich", [&](Engine& e) { at(e, 9000, LoadMode::DynoHold); e.ctl.pedal = 1; e.ctl.lambda = 0.7; }, nullptr, 1.5, nullptr, v4},
+        {"V4 R, ignition 20 degrees late makes a very hot exhaust", [&](Engine& e) { at(e, 12000, LoadMode::DynoHold); e.ctl.pedal = 1; e.ctl.sparkTrim = -20; e.ctl.thermalRate = 60; }, nullptr, 2.0, nullptr, v4},
+        {"V4 R, two cylinders without spark", [&](Engine& e) { at(e, 9000, LoadMode::DynoHold); e.ctl.pedal = 1; e.ctl.cylOff[0] = e.ctl.cylOff[3] = true; }, nullptr, 1.5, [](Engine& e, double, int, int) { return need(e.metrics.torque > 20 && e.metrics.torque < 58, "torque out of range", e.metrics.torque); }, v4},
+        {"V4 R, bouncing off the limiter", [&](Engine& e) { at(e, 13000, LoadMode::Neutral); e.ctl.pedal = 1; }, nullptr, 2.0, [](Engine&, double m, int, int) { return need(m < 16500, "overshot the limiter", m); }, v4},
+        {"V4 R, radiator fans off, no cooling air: boils", [&](Engine& e) { at(e, 12000, LoadMode::DynoHold); e.ctl.pedal = 1; e.ctl.wind = 0; e.ctl.fans = 0; e.ctl.thermalRate = 60; }, nullptr, 2.5, [](Engine& e, double, int, int) { return need(e.thermal.mixT > 388, "should overheat", e.thermal.mixT - 273.15); }, v4},
+        {"V4 R, stroked to 1,103 cc, 15:1", [&](Engine& e) { at(e, 10000, LoadMode::DynoHold); e.ctl.pedal = 1; }, nullptr, 1.5, [](Engine& e, double, int, int) { return need(e.metrics.torque > 100, "should be strong", e.metrics.torque); }, v4big},
+        {"V4 R, 820 cc, 10:1, wild cams", [&](Engine& e) { at(e, 16000, LoadMode::DynoHold); e.ctl.pedal = 1; }, nullptr, 1.5, [](Engine& e, double, int, int) { return need(e.metrics.torque > 35, "should run", e.metrics.torque); }, v4small},
+        {"V4 R, straight pipe, full power", [&](Engine& e) { at(e, 15000, LoadMode::DynoHold); e.ctl.pedal = 1; e.ctl.thermalRate = 25; }, nullptr, 1.5, [](Engine& e, double, int, int) { return need(e.metrics.torque > 94 && e.metrics.torque < 118, "torque out of range", e.metrics.torque); }, v4open},
+        {"V4 R, straight pipe, bouncing off the limiter", [&](Engine& e) { at(e, 13000, LoadMode::Neutral); e.ctl.pedal = 1; }, nullptr, 2.0, [](Engine&, double m, int, int) { return need(m < 16500, "overshot the limiter", m); }, v4open},
+        {"light solver, V4 R, full power", [&](Engine& e) { at(e, 15000, LoadMode::DynoHold); e.ctl.pedal = 1; }, nullptr, 1.2, [](Engine& e, double, int, int) { return need(e.metrics.torque > 90 && e.metrics.torque < 112, "torque out of range", e.metrics.torque); }, v4},
+        {"light solver, V4 R, straight pipe", [&](Engine& e) { at(e, 15000, LoadMode::DynoHold); e.ctl.pedal = 1; }, nullptr, 1.2, nullptr, v4open},
+        {"V4 R, pedal lifted in second: fuel cut, then idle", [&](Engine& e) { at(e, 9000, LoadMode::Road); ride(e, 2, 9000); e.ctl.pedal = 1; }, [](Engine& e, double t) { e.ctl.pedal = t < 0.8 ? 1 : 0; e.ctl.brake = t > 1.5 ? 0.4 : 0; if (t > 1.1 && t < 1.5 && (!e.ecu.overrun || e.car.accel > -0.6)) e.ctl.limiter = 1; if (t > 1.5 && (e.rpm() < 3000 || t > 4.5)) e.ctl.clutch = 1; }, 7.0,
+         [&](Engine& e, double, int, int) { return e.ctl.limiter > 0 && e.ctl.limiter < 2 ? std::string("no engine braking") : need(idles(e), "should idle", e.rpm()); }, v4},
+        {"V4 R, clutch pulled at speed: revs free, then drives", [&](Engine& e) { at(e, 8000, LoadMode::Road); ride(e, 3, 8000); e.ctl.pedal = 0.6; }, [](Engine& e, double t) { e.ctl.clutch = t > 0.4 && t < 1.2 ? 1 : 0; if (t > 1.1 && t < 1.2 && (e.rpm() < 14000 || e.car.accel > 0 || e.car.clutch > 0.01)) e.ctl.limiter = 1; }, 2.2,
+         [](Engine& e, double, int, int) { const double lag = e.car.wheel * e.car.ratio(e.spec) / kRpm - e.rpm(); return e.ctl.limiter > 0 ? std::string("did not disconnect the engine") : need(e.car.accel > 0.5 && std::fabs(lag) < 120, "did not take up the drive again", lag); }, v4},
+        {"V4 R, half a clutch slips under full load", [&](Engine& e) { at(e, 10000, LoadMode::Road); ride(e, 4, 10000); e.ctl.pedal = 1; e.ctl.clutch = 0.72; }, nullptr, 0.8, [](Engine& e, double, int, int) { return need(e.rpm() - e.car.wheel * e.car.ratio(e.spec) / kRpm > 500 && e.car.clutchTorque > 40, "should slip and still pull", e.car.clutchTorque); }, v4},
+        {"V4 R, automatic: dabs of throttle from rest never stall it", [&](Engine& e) { at(e, 3000, LoadMode::Road); }, [](Engine& e, double t) { const double u = std::fmod(t, 1.0), p[] = {0.03, 0.1, 0.2, 0.35}; e.ctl.pedal = t > 2 && u < 0.15 ? p[int(t) % 4] : 0; e.ctl.brake = u > 0.5 ? 0.4 : 0; if (t > 0.5 && e.rpm() < 500) e.ctl.limiter = 1; }, 7.0,
+         [](Engine& e, double, int, int) { return e.ctl.limiter > 0 ? std::string("stalled") : need(e.rpm() > 1000 && e.car.gear > 0, "did not keep idling", e.rpm()); }, v4},
+        {"V4 R, manual: clutch dropped at idle stalls, then restarts", [&](Engine& e) { at(e, 3000, LoadMode::Road); e.ctl.autoShift = false; e.ctl.manualClutch = true; e.ctl.clutch = 1; e.car.request(1); }, [](Engine& e, double t) { e.ctl.clutch = t > 2.5 && t < 3.5 ? 0 : 1; if (t > 3.4 && t < 3.5 && std::fabs(e.rpm()) > 80) e.ctl.limiter = 1; e.ctl.starter = t > 4 && t < 7 && e.rpm() < e.spec.startedRpm; if (e.car.v > 0.2) e.ctl.brake = 0.2; }, 8.0,
+         [](Engine& e, double, int, int) { return e.ctl.limiter > 0 ? std::string("did not stall") : need(e.rpm() > 1100, "did not restart", e.rpm()); }, v4},
+        {"V4 R, manual: throttle and a careful clutch pull away", [&](Engine& e) { at(e, 3000, LoadMode::Road); e.ctl.autoShift = false; e.ctl.manualClutch = true; e.ctl.clutch = 1; e.car.request(1); }, [](Engine& e, double t) { e.ctl.pedal = t > 1.4 ? 0.3 : 0; e.ctl.clutch = clampv(1 - (t - 1.8) / 1.5, 0.0, 1.0); }, 5.0, [](Engine& e, double, int, int) { return need(e.car.v > 8 && e.rpm() > 2500 && e.car.clutch > 0.99, "did not pull away", e.car.v); }, v4},
+    };
+    cs.insert(cs.end(), bike.begin(), bike.end());
+    const auto named = [](const EngineSpec& s) { return std::string(s.machine == Machine::Civic ? "civic" : s.machine == Machine::V4r ? "v4r" : "lfa"); };
+    const auto skip = [&](const EngineSpec& s) { return !only.empty() && only != named(s); };
     std::erase_if(cs, [&](const Case& c) { return skip(c.spec); });
     std::vector<std::string> out(cs.size());
     std::atomic<int> fails{0};
@@ -133,11 +171,12 @@ int main(int argc, char** argv) {          // lfa or civic: only that car
         out[k] = b;
     });
     for (auto& s : out) std::fputs(s.c_str(), stdout);
-    for (int k = 0; k < 4; ++k) {          // changing solver in mid-run must not be noticeable
-        const bool up = k % 2; const EngineSpec s = k < 2 ? EngineSpec{} : k24;
+    for (int k = 0; k < 6; ++k) {          // changing solver in mid-run must not be noticeable
+        const bool up = k % 2; const EngineSpec s = k < 2 ? EngineSpec{} : k < 4 ? k24 : v4;
+        const double rpm = k < 4 ? 7500 : 13000;
         if (skip(s)) continue;
         auto a = std::make_unique<Engine>(s, up ? 32000.0 : 48000.0);
-        at(*a, 7500, LoadMode::DynoHold); a->ctl.pedal = 1; a->run(1.2);
+        at(*a, rpm, LoadMode::DynoHold); a->ctl.pedal = 1; a->run(1.2);
         auto mass = [](const Engine& e) { double m = 0; for (const Pipe& p : e.net.pipes) for (int i = p.o; i < p.o + p.n; ++i) m += e.net.rho[i] * e.net.vol[i]; return m; };
         auto mean = [](Engine& e, double sec) { double T = 0; long n = long(sec * e.rate); for (long k = 0; k < n; ++k) { e.step(); T += e.gasTorque; } return T / double(n); };
         const double before = mean(*a, 0.24), m0 = mass(*a), phase = a->cyl[0].phi;
@@ -152,11 +191,11 @@ int main(int argc, char** argv) {          // lfa or civic: only that car
         const std::string bad = audit(*b);
         const bool ok = std::fabs(m1 / m0 - 1) < 0.002 && std::fabs(after / before - 1) < 0.03 && !floats && !mis && bad.empty() && a->cyl[0].phi == phase;
         if (!ok) ++fails;
-        std::printf("  %s %ssolver swapped at 7,500 rpm, %s: gas %+.3f %%, torque %+.1f %%, %d valves loose, %d misfires, %.0f ms %s\n", ok ? "PASS" : "FAIL", k < 2 ? "" : "Civic, ", up ? "light to full" : "full to light", 100 * (m1 / m0 - 1), 100 * (after / before - 1), floats, mis, ms, bad.c_str());
+        std::printf("  %s %ssolver swapped at %.0f rpm, %s: gas %+.3f %%, torque %+.1f %%, %d valves loose, %d misfires, %.0f ms %s\n", ok ? "PASS" : "FAIL", k < 2 ? "" : k < 4 ? "Civic, " : "V4 R, ", rpm, up ? "light to full" : "full to light", 100 * (m1 / m0 - 1), 100 * (after / before - 1), floats, mis, ms, bad.c_str());
     }
-    for (int k = 0; k < 8; ++k) {          // nor may a change of exhaust upset the engine
-        const bool straight = k % 2 == 0, fast = k % 4 < 2, lfa = k < 4; const double rpm = fast ? lfa ? 8000 : 7500 : 2500, pedal = fast ? 1 : 0.3;
-        EngineSpec from = lfa ? EngineSpec{} : k24, to = from; from.straightPipe = !straight; to.straightPipe = straight;
+    for (int k = 0; k < 12; ++k) {         // nor may a change of exhaust upset the engine
+        const bool straight = k % 2 == 0, fast = k % 4 < 2, lfa = k < 4, duc = k > 7; const double rpm = duc ? fast ? 14000 : 5000 : fast ? lfa ? 8000 : 7500 : 2500, pedal = fast ? 1 : 0.3;
+        EngineSpec from = duc ? v4 : lfa ? EngineSpec{} : k24, to = from; from.straightPipe = !straight; to.straightPipe = straight;
         if (skip(from)) continue;
         auto a = std::make_unique<Engine>(from);
         at(*a, rpm, LoadMode::DynoHold); a->ctl.pedal = pedal; a->run(1.0);
@@ -169,10 +208,10 @@ int main(int argc, char** argv) {          // lfa or civic: only that car
             for (const auto& q : b->cylinders()) { floats += q.inV.floating || q.exV.floating; mis += q.last.misfire; }
             top = std::max(top, std::fabs(b->rpm() / rpm - 1));
         }
-        const bool flows = straight || !lfa ? b->src.tipQ[2] == 0 && b->src.tipU[0] != 0 : b->src.tipU[2] != 0;
+        const bool flows = duc ? b->src.tipU[0] != 0 && (b->src.tipU[1] != 0) != straight : straight || !lfa ? b->src.tipQ[2] == 0 && b->src.tipU[0] != 0 : b->src.tipU[2] != 0;
         const bool ok = bad.empty() && !floats && !mis && top < 0.08 && flows && b->spec.straightPipe == straight;
         if (!ok) ++fails;
-        std::printf("  %s %sexhaust changed at %.0f rpm, %s: speed strays %.1f %%, %d valves loose, %d misfires %s\n", ok ? "PASS" : "FAIL", lfa ? "" : "Civic, ", rpm, straight ? "stock to straight" : "straight to stock", 100 * top, floats, mis, bad.c_str());
+        std::printf("  %s %sexhaust changed at %.0f rpm, %s: speed strays %.1f %%, %d valves loose, %d misfires %s\n", ok ? "PASS" : "FAIL", lfa ? "" : duc ? "V4 R, " : "Civic, ", rpm, straight ? "stock to straight" : "straight to stock", 100 * top, floats, mis, bad.c_str());
     }
     std::printf(fails ? "\n%d FAILED" : "\nAll extreme cases passed", int(fails));
     std::printf("  (%.1f s)\n", std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());

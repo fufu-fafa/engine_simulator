@@ -9,15 +9,16 @@ struct Dim { const char* name; double lo, hi, x, sigma; };
 struct Aim { double rpm, torque, weight; };
 
 int main(int argc, char** argv) {
-    double budget = 45; int threads = 4; bool civic = false;
+    double budget = 45; int threads = 4; Machine car = Machine::Lfa;
     std::vector<std::pair<const char*, double>> from;
     for (int i = 1; i < argc; ++i) {
-        if (!std::strcmp(argv[i], "-car") && i + 1 < argc) civic = carNamed(argv[++i]).machine == Machine::Civic;
+        if (!std::strcmp(argv[i], "-car") && i + 1 < argc) car = carNamed(argv[++i]).machine;
         else if (!std::strcmp(argv[i], "-j") && i + 1 < argc) threads = atoi(argv[++i]);
         else if (argv[i][0] == '-' && i + 1 < argc) { from.push_back({argv[i], atof(argv[i + 1])}); ++i; }
         else budget = atof(argv[i]);
     }
-    const EngineSpec s = specOf(civic ? Machine::Civic : Machine::Lfa); const CombustionModel cm;      // the search starts from the current specification
+    const bool civic = car == Machine::Civic, bike = car == Machine::V4r;
+    const EngineSpec s = specOf(car); const CombustionModel cm;      // the search starts from the current specification
     // LFA, published: 480 Nm at 6,800, 412 kW (452 Nm) at 8,700, and at least 432 Nm from 3,700 to 9,000 rpm.
     std::vector<Aim> target = {{3700, 441, 1.4}, {4300, 446, 1.2}, {5200, 458, 0.7}, {6000, 468, 0.7}, {6800, 480, 1.6}, {7800, 468, 0.8}, {8700, 452, 1.6}, {9000, 440, 1.0}};
     std::vector<Dim> d = {{"-Lt", 0.11, 0.26, s.trumpetLen, 0.012}, {"-Lp", 0.60, 0.80, s.primaryLen, 0.025}, {"-Dp", 0.043, 0.047, s.primaryDia, 0.0008}, {"-Dt", 0.044, 0.050, s.throttleDia, 0.0010},
@@ -33,9 +34,20 @@ int main(int argc, char** argv) {
              {"-Lp", 0.38, 0.75, s.primaryLen, 0.04}, {"-Ls", 0.20, 0.85, s.secondaryLen, 0.07}, {"-Cf", 0.70, 0.84, s.intake.flowMax, 0.02}, {"-Cfx", 0.66, 0.71, s.exhaust.flowMax, 0.01}, {"-Dport", 0.043, 0.047, s.portDia, 0.0008}};
         angles = {90, 99, 108};
     }
+    if (bike) {
+        // Two points were published and a third was measured at the rear wheel. What the curve does between them is drawn
+        // after the usual shape of such an engine's, and counts for less. The camshafts stay as published for the engine it is
+        // derived from. (The values in spec.h came out of a covariance-adapting search over these same dimensions, which also
+        // asked that raising the horns should neither cost torque at the changeover nor at the power peak.)
+        const auto at = [](double rpm, double kW) { return kW * 1e3 / (rpm * kRpm); };
+        target = {{9500, 98, 0.15}, {V4rData::torqueRpm, V4rData::torqueNm, 1.8}, {13400, 109, 0.7}, {V4rData::powerRpm, at(V4rData::powerRpm, V4rData::powerKW), 2.0}, {V4rData::wheelRpm, at(V4rData::wheelRpm, V4rData::wheelKW / V4rData::wheelShare), 0.5}};
+        d = {{"-Lt", 0.055, 0.110, s.trumpetLen, 0.004}, {"-Lport", 0.095, 0.140, s.portLen, 0.004}, {"-Dport", 0.0415, 0.0480, s.portDia, 0.0006}, {"-Cf", 0.78, 0.87, s.intake.flowMax, 0.012}, {"-Cfx", 0.72, 0.84, s.exhaust.flowMax, 0.012},
+             {"-Dp", 0.0360, 0.0420, s.primaryDia, 0.0006}, {"-Lp", 0.33, 0.50, s.primaryLen, 0.015}, {"-Ds", 0.044, 0.054, s.secondaryDia, 0.0010}, {"-Ls", 0.36, 0.52, s.secondaryLen, 0.015}, {"-Lcat", 0.09, 0.32, s.catStart, 0.02}, {"-Dcat", 0.070, 0.100, s.catDia, 0.002},
+             {"-De", 0.054, 0.066, s.pipeDia, 0.001}, {"-Lpipe", 0.080, 0.165, s.pipeLen, 0.008}, {"-Dtip", 0.038, 0.050, s.tipDia, 0.0010}, {"-horn", 11800, 14600, s.hornRpm, 250}, {"-Dsn", 0.055, 0.070, s.snorkelDia, 0.0015}};
+    }
     for (const auto& f : from) for (auto& q : d) if (!std::strcmp(f.first, q.name)) q.x = f.second;
     auto eval = [&](const std::vector<double>& x, std::vector<double>& T) {
-        Setup su; su.spec = s; su.settle = civic ? 0.38 : 0.65; su.measure = civic ? 0.09 : 0.12;
+        Setup su; su.spec = s; su.settle = civic ? 0.38 : bike ? 0.80 : 0.65; su.measure = civic ? 0.09 : bike ? 0.15 : 0.12;
         for (size_t i = 0; i < d.size(); ++i) su.option(d[i].name, x[i]);
         if (civic) { su.spec.trumpetDia = su.spec.runnerDia + 0.003; su.spec.tolerance = 0; su.cm.cyclic = 0; }
         const size_t na = angles.size();

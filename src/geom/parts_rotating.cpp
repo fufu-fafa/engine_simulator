@@ -1,6 +1,5 @@
 // Reciprocating and rotating parts: crankshaft, rods, pistons, valve gear, camshafts, timing chains.
-#include "assembly.h"
-#include "../core/kinematics.h"
+#include "rotating.h"
 #include "../render/renderer.h"
 
 namespace geo {
@@ -9,7 +8,7 @@ using gfx::kClip;
 using gfx::kClipCross;
 
 // Direction at crank angle phi from vertical, in the direction of rotation (clockwise seen from the front).
-static Vec3 pinDir(float phi) { return {0, std::cos(phi), -std::sin(phi)}; }
+Vec3 pinDir(float phi) { return {0, std::cos(phi), -std::sin(phi)}; }
 
 static Mesh crankMesh(const Datums& d, const EngineSpec& s) {   // drawn at theta = 0
     Sdf f(kDarkSteel, kSteel);
@@ -47,7 +46,7 @@ static Mesh crankMesh(const Datums& d, const EngineSpec& s) {   // drawn at thet
     return meshSdf(f, {0.0019f, 0.00009f});
 }
 
-static Mesh rodMesh(const Datums& d, const EngineSpec& s) {   // big end at the origin, small end at +Y, crank axis along x
+Mesh rodMesh(const Datums& d, const EngineSpec& s) {   // big end at the origin, small end at +Y, crank axis along x
     const Mat metal = s.machine == Machine::Civic ? kDarkSteel : kTitanium;
     Sdf f(metal, kMachined);
     const float rb = float(s.pinDia) * 0.5f, rs = float(s.wristDia) * 0.5f, L = d.L, w = 0.5f * d.rodW - 0.0003f;
@@ -70,7 +69,7 @@ static Mesh rodMesh(const Datums& d, const EngineSpec& s) {   // big end at the 
     return b;
 }
 
-static Mesh pistonMesh(const Datums& d, const EngineSpec& s) {   // wrist pin at the origin, crown at +Y
+Mesh pistonMesh(const Datums& d, const EngineSpec& s) {   // wrist pin at the origin, crown at +Y
     Sdf f(kPiston, kMachined);
     const float r = 0.5f * d.B - 0.00012f, h = float(s.compHeight), rs = float(s.wristDia) * 0.5f, q88 = d.B / 0.088f;
     f.cyl(Sdf::Add, {0, h - 0.0245f, 0}, {0, h, 0}, r, 0.0006f).finish(kMachined);
@@ -112,7 +111,7 @@ static Mesh pistonMesh(const Datums& d, const EngineSpec& s) {   // wrist pin at
     return m;
 }
 
-static Mesh valveMesh(float dia, float stem, float len) {   // face at y = 0, stem towards +Y
+Mesh valveMesh(float dia, float stem, float len) {   // face at y = 0, stem towards +Y
     const float r = dia * 0.5f, q = stem * 0.5f;
     std::vector<Vec2> p = {{0, 0.0006f}, {r * 0.55f, 0.0003f}, {r * 0.92f, 0}, {r, 0.0004f}, {r, 0.0013f}, {r * 0.90f, 0.0027f}};
     for (int k = 1; k <= 12; ++k) { const float t = float(k) / 12; p.push_back({mixf(r * 0.90f, q, 1 - std::pow(1 - t, 2.6f)), 0.0027f + 0.024f * std::pow(t, 1.5f)}); }
@@ -121,7 +120,7 @@ static Mesh valveMesh(float dia, float stem, float len) {   // face at y = 0, st
 }
 
 // Lobe outline whose lift over the base circle is the valve lift divided by the finger ratio.
-static std::vector<Vec2> lobeOutline(const v10::CamProfile& cam, const Datums& d) {
+std::vector<Vec2> lobeOutline(const v10::CamProfile& cam, const Datums& d) {
     std::vector<Vec2> o;
     for (int k = 0; k < 120; ++k) {
         const double b = 2 * v10::kPi * k / 120.0;                               // cam angle from the nose
@@ -133,7 +132,7 @@ static std::vector<Vec2> lobeOutline(const v10::CamProfile& cam, const Datums& d
     return o;
 }
 
-static std::vector<Vec2> sprocket(float pitch, int teeth, float& pr) {
+std::vector<Vec2> sprocket(float pitch, int teeth, float& pr) {
     pr = pitch / (2 * std::sin(kPiF / float(teeth)));
     std::vector<Vec2> o;
     for (int k = 0; k < teeth; ++k)
@@ -143,9 +142,7 @@ static std::vector<Vec2> sprocket(float pitch, int teeth, float& pr) {
         }
     return o;
 }
-static std::vector<Vec2> circle(float r, int n, Vec2 c = {}) { std::vector<Vec2> o; for (int k = 0; k < n; ++k) { const float g = 2 * kPiF * float(k) / float(n); o.push_back({c.x + r * std::cos(g), c.y + r * std::sin(g)}); } return o; }
-// Extrusion axis (+Z) turned onto the crank axis (+X); outline x -> up, y -> -z (direction of rotation).
-static const Xform kToCrank{{0, 1, 0}, {0, 0, -1}, {-1, 0, 0}, {}};
+std::vector<Vec2> circle(float r, int n, Vec2 c) { std::vector<Vec2> o; for (int k = 0; k < n; ++k) { const float g = 2 * kPiF * float(k) / float(n); o.push_back({c.x + r * std::cos(g), c.y + r * std::sin(g)}); } return o; }
 
 constexpr float kShaftR = 0.0085f;       // rocker shaft
 

@@ -39,6 +39,24 @@ const EcuMap kCivicMap = {
     {1000, 2000, 3000, 4000, 5000, 5950, 6050, 6800, 7700}, {100, 91, 89, 87, 91, 104, 88, 94, 107}, {107, 107, 107, 107, 107, 107, 107, 107, 107},
     6800, 2.6, 0.3};      // the air follows its throttle a third of a second late at idle: learning any faster, it hunts
 
+const EcuMap kV4rMap = {
+    // Air measured by tools/airmap.cpp; smoothed by hand at the smallest openings, as above
+    false, {1200, 2000, 3500, 5500, 7500, 9500, 11500, 14000, 16500},
+    {0.0, 0.004, 0.010, 0.022, 0.045, 0.085, 0.15, 0.28, 0.55, 1.0},
+    {{0.110, 0.210, 0.370, 0.474, 0.609, 0.763, 0.791, 0.801, 0.806, 0.806},
+     {0.090, 0.160, 0.260, 0.420, 0.516, 0.681, 0.804, 0.808, 0.809, 0.809},
+     {0.075, 0.115, 0.173, 0.293, 0.453, 0.553, 0.738, 0.818, 0.818, 0.819},
+     {0.068, 0.095, 0.134, 0.197, 0.374, 0.503, 0.648, 0.897, 0.897, 0.897},
+     {0.065, 0.085, 0.108, 0.175, 0.296, 0.472, 0.577, 0.843, 0.945, 0.945},
+     {0.065, 0.082, 0.103, 0.150, 0.241, 0.438, 0.537, 0.763, 1.019, 1.057},
+     {0.064, 0.075, 0.088, 0.130, 0.198, 0.380, 0.483, 0.660, 1.040, 1.176},
+     {0.068, 0.078, 0.090, 0.124, 0.200, 0.339, 0.490, 0.651, 1.050, 1.204},
+     {0.070, 0.080, 0.092, 0.127, 0.205, 0.375, 0.520, 0.649, 0.984, 1.170}},
+    {500, 1500, 3000, 5000, 7500, 10000, 12500, 15000, 17000}, {8, 14, 24, 36, 44, 46, 47, 50, 52},
+    // The camshafts are fixed; the phasers that this table steers are not there
+    {1000, 3000, 5000, 7000, 9000, 11000, 13000, 15000, 17000}, {110, 110, 110, 110, 110, 110, 110, 110, 110}, {106, 106, 106, 106, 106, 106, 106, 106, 106},
+    13000, 0.30, 0.35};
+
 double Ecu::plateArea(double open) {
     // Butterfly in a round bore: closed at 7 degrees, shaft and plate block part of the bore when open.
     const double a = (7.0 + 81.0 * clampv(open, 0.0, 1.0)) * kDeg;
@@ -59,9 +77,16 @@ double Ecu::airMap(const EcuMap& map, double load, double rpm) {
     return below * lerpv(lerpv(M[i][j], M[i][j + 1], v), lerpv(M[i + 1][j], M[i + 1][j + 1], v), u);
 }
 
+double Ecu::speed(const Engine& e) const {
+    const double now = e.rpm();
+    if (e.spec.pinGap <= 0 || now < 700 || now > 5000) return now;
+    const double cycle = fired[0] - fired[e.spec.cylinders];
+    return fired[e.spec.cylinders] <= 0 || e.time - fired[0] > 0.75 * cycle ? now : 120.0 / std::max(cycle, 1e-3);
+}
+
 double Ecu::plannedFuel(const Engine& e, int c) const {
     if (fuelCut || !e.ctl.ignition || e.ctl.cylOff[c]) return 0.0;
-    const double full = e.ctl.pAmb / (kRAir * e.ctl.Tamb) * e.spec.sweptVol(), rpm = std::max(120.0, e.rpm());
+    const double full = e.ctl.pAmb / (kRAir * e.ctl.Tamb) * e.spec.sweptVol(), rpm = std::max(120.0, speed(e));
     const EcuMap& map = *e.spec.map;
     // Where will the plates be, or the pressure in the manifold, when this cylinder's intake valves close?
     const double t = wrapPos(555.0 * kDeg - e.cyl[c].phi, 4 * kPi) / kDeg / (6.0 * rpm);
@@ -90,8 +115,18 @@ void Ecu::onCycle(Engine& e, int i) {
     strideRpm = 120.0 / e.spec.cylinders / took;
     strideClimb = (strideRpm - was) / took;
     strideAt = at;
+    if (e.spec.pinGap > 0) {
+        // Bangs that come in pairs speed the crank up and slow it down again within every turn. Only whole cycles tell what
+        // it is really doing: the last one, and the one before
+        const int n = e.spec.cylinders;
+        for (int k = 2 * n; k > 0; --k) fired[k] = fired[k - 1];
+        fired[0] = at;
+        const double now = std::max(fired[0] - fired[n], 1e-4), before = std::max(fired[n] - fired[2 * n], 1e-4);
+        strideRpm = 120.0 / now;
+        strideClimb = (strideRpm - 120.0 / before) / (0.5 * (now + before));
+    }
     // (Air left over from a misfire brings its fuel with it: nothing to be learned from that)
-    if (running && std::fabs(throttleCmd - throttle) < 0.004 && std::fabs(rpmRate) < 1500 && L.air > 0 && !(L.misfire && e.spec.map->byPressure)) {
+    if (running && std::fabs(throttleCmd - throttle) < 0.004 && std::fabs(rpmRate) < 1500 * e.spec.jitter && L.air > 0 && !(L.misfire && e.spec.map->byPressure)) {
         const double full = e.ctl.pAmb / (kRAir * e.ctl.Tamb) * e.spec.sweptVol();
         airLearn[i] += 0.12 * (clampv(L.air / (full * airMap(*e.spec.map, e.spec.map->byPressure ? manifold : throttle, e.rpm())), 0.6, 1.6) - airLearn[i]);
     }
@@ -99,8 +134,11 @@ void Ecu::onCycle(Engine& e, int i) {
     else knockRetard[i] = std::max(0.0, knockRetard[i] - 0.035);
     // Hold combustion phasing: 50 % burned near 8 degrees after TDC gives best torque.
     if (!L.misfire && L.ca50 != 0 && running && L.fuel > 0) {
-        const double target = 8.0 + (load < 0.32 ? 20.0 * (0.32 - load) / 0.32 : 0.0);
-        trim[i] = clampv(trim[i] + 0.16 * clampv(L.ca50 - target, -12.0, 12.0), -25.0, 25.0);
+        const double target = 8.0 + (load < 0.32 ? 20.0 * (0.32 - load) / 0.32 : 0.0) + (idles ? e.spec.idleLate : 0.0);
+        double nudge = 0.16 * clampv(L.ca50 - target, -12.0, 12.0);
+        // As long as the spark is held back against knock, nothing may advance it again
+        if (e.spec.knockLimited && knockRetard[i] > 0.0) nudge = std::min(nudge, 0.0);
+        trim[i] = clampv(trim[i] + nudge, -25.0, 25.0);
     } else if (L.misfire && e.spec.map->byPressure) {
         trim[i] -= 0.1 * std::max(0.0, trim[i]);       // a spark too early to find anything dense enough to light would stay so for good
     }
@@ -110,7 +148,7 @@ void Ecu::step(Engine& e, double dt) {
     const Controls& u = e.ctl;
     const EngineSpec& s = e.spec;
     const EcuMap& map = *s.map;
-    const double rpm = e.rpm(), Tc = e.thermal.mixT, idleAir = map.idleAir;
+    const double rpm = Ecu::speed(e), Tc = e.thermal.mixT, idleAir = map.idleAir;
     const double cold = clampv((345.0 - Tc) / 55.0, 0.0, 1.0);
     running = u.ignition && rpm > 520;
     cranking = u.starter && rpm < 520 ? 1 : 0;
@@ -119,16 +157,19 @@ void Ecu::step(Engine& e, double dt) {
     else if (rpm < 250 || cranking || !u.ignition) sinceStart = 0.0;       // an engine that is lugged down and recovers was not started anew
 
     // --- Limiter and overrun fuel cut ----------------------------------------------------------
-    const double lim = u.limiter > 0 ? u.limiter : s.fuelCut;
-    const double smooth = 0.006 * (10.0 / s.cylinders);       // s; fewer cylinders, longer waves in the crank's speed
+    const bool last = u.mode == LoadMode::DynoHold || u.mode == LoadMode::DynoSweep || (u.mode == LoadMode::Road && e.car.gear == 6);
+    const double lim = (u.limiter > 0 ? u.limiter : s.fuelCut) + (s.topCut > 0 && last ? s.topCut - s.fuelCut : 0.0);
+    double smooth = 0.006 * (10.0 / s.cylinders);             // s; fewer cylinders, longer waves in the crank's speed
+    if (s.pinGap > 0) smooth *= 3.0;                          // and longer still if they fire in pairs
     rpmRate = lag(rpmRate, (rpm - rpmPrev) / dt, dt, smooth);
     rpmPrev = rpm;
     trend = lag(trend, rpmRate, dt, 0.12);
     // Fuel already in the ports burns for another cycle or two, so the cut anticipates the overshoot.
     // Few cylinders jerk the crank along so hard that it has to be timed from one firing to the next.
     const bool few = s.cylinders < 8;
-    double speed = rpm, climb = rpmRate, most = 16000.0, behind = 0.0;
-    if (few) { speed = strideRpm; climb = strideClimb; most = 24000.0; behind = 120.0 / s.cylinders / std::max(rpm, 1000.0); }
+    double speed = rpm, climb = rpmRate, behind = 0.0;
+    const double most = s.quickest;
+    if (few) { speed = strideRpm; climb = strideClimb; behind = (s.pinGap > 0 ? 60.0 : 120.0 / s.cylinders) / std::max(rpm, 1000.0); }      // a whole cycle's mean is half a cycle old
     const double ahead = speed + clampv(climb, 0.0, most) * (0.004 + 150.0 / std::max(rpm, 1000.0) + behind);
     // The harder it climbed, the further the revs have to drop before the fuel returns, or it overshoots at every bounce.
     if (ahead > lim && !limiter) { limiter = true; limiterBand = few ? 60.0 + 0.020 * clampv(climb - 3000.0, 0.0, most) : 160.0; }
@@ -137,7 +178,7 @@ void Ecu::step(Engine& e, double dt) {
     const bool closed = u.pedal < 0.012 && (u.mode == LoadMode::Neutral || u.mode == LoadMode::Road);
     // Fuel returns early enough for the air and the wall film to recover before the engine reaches idle speed. A plenum that
     // has been sucked empty takes longest, so there the throttle hardly closes below its idle position either.
-    const double resume = 1350 + 450 * cold + 0.24 * clampv(-rpmRate, 0.0, 6000.0);
+    const double resume = s.idleRpm + 400.0 + 450 * cold + 0.24 * clampv(-rpmRate, 0.0, 6000.0);
     // Behind a single throttle a light pedal at speed can leave so little air in the cylinders that nothing would burn either.
     const bool starved = map.byPressure && manifold < (overrun ? 0.215 : 0.195), coast = closed || starved;
     if (coast && rpm > resume + 450 && sinceStart > 1.0) overrun = true;
@@ -147,7 +188,7 @@ void Ecu::step(Engine& e, double dt) {
     // --- Throttles --------------------------------------------------------------------------------
     idleTarget = s.idleRpm + 620.0 * cold + 350.0 * std::exp(-sinceStart / 1.5) * (sinceStart > 0 ? 1 : 0);
     const double err = idleTarget - rpm;
-    const bool idling = closed && running && rpm < idleTarget + 900 && !overrun;
+    const bool idling = idles = closed && running && rpm < idleTarget + 900 && !overrun;
     // Once the clutch bites, the wheels have a say in the revs, and only what holds steady is worth learning from.
     const bool dragged = u.mode == LoadMode::Road && e.car.gear > 0 && e.car.clutch > 0.02;
     const bool settled = idling && std::fabs(trend) < (dragged ? 40.0 : err > -260.0 ? 900.0 : 200.0);     // a steady high idle must come down too
@@ -192,13 +233,14 @@ void Ecu::step(Engine& e, double dt) {
     if (load > 0.72) lt = 1.0 - 0.125 * smooth01((load - 0.72) / 0.16);
     if (rpm > map.richRpm && load > 0.6) lt -= 0.015 * smooth01((rpm - map.richRpm) / 1000);
     lt -= 0.10 * cold;
+    if (idles && s.idleLate > 0) lt -= 0.07;      // with so much old gas about, a little more fuel keeps the flame going
     lambdaTarget = u.lambda > 0 ? u.lambda : lt;
     for (int b = 0; b < s.banks; ++b) {
         // Oxygen sensors: closed loop once hot and in steady running.
         double m = 0; int n = 0;
         for (const auto& c : e.cylinders()) if (c.bank == b && c.last.fuel > 1e-7) { m += c.last.lambda; ++n; }
         if (n) lambdaMeas[b] = lag(lambdaMeas[b], m / n, dt, 0.06);
-        if (running && !fuelCut && n == s.throws && sinceStart > 2.0 && std::fabs(throttleCmd - throttle) < 0.01 && std::fabs(rpmRate) < 2500)
+        if (running && !fuelCut && n == s.throws && sinceStart > 2.0 && std::fabs(throttleCmd - throttle) < 0.01 && std::fabs(rpmRate) < 2500 * s.jitter)
             lambdaTrim[b] = clampv(lambdaTrim[b] + dt * 1.1 * clampv(lambdaMeas[b] - lambdaTarget, -0.15, 0.15), 0.75, 1.3);
         else lambdaTrim[b] = lag(lambdaTrim[b], 1.0, dt, 3.0);
     }
@@ -213,6 +255,7 @@ void Ecu::step(Engine& e, double dt) {
             a = clampv(a + 0.045 * clampv(err, -300.0, 300.0) - 0.0035 * clampv(rpmRate, -3000.0, 3000.0) + late, late < 0 ? -12.0 : 0.0, 42.0);
         }
         if (cranking) a = clampv(-3.0 + 0.045 * (rpm - 80.0), -3.0, 10.0);       // at cranking speed the charge burns within a few degrees
+        else if (s.jitter > 1.0 && rpm < 1200) a = std::min(a, std::max(-3.0, 0.024 * (rpm - 550.0)));                                     // a crank this light would be thrown back at any speed near this
         else if (map.byPressure && rpm < 800) a = std::min(a, std::max(-3.0, 0.030 * (rpm - 150.0)));      // lugged down that far, an early spark would throw the crank back
         if (torqueCut < 1.0) a = lerpv(-10.0, a, 0.3 + 0.7 * torqueCut);
         spark[i] = clampv(a, -15.0, 58.0);
@@ -236,8 +279,9 @@ void Ecu::step(Engine& e, double dt) {
     exPhase += clampv(exTarget - exPhase, -slew, slew);
 
     // --- Flaps ------------------------------------------------------------------------------------------
+    const double inletRpm = s.hornRpm > 0 ? s.hornRpm : s.secondaryPortRpm;     // the Panigale has horns to raise instead
     double fx = exhaustFlap > 0.5 ? (rpm > s.exhaustValveRpm - 250) : (rpm > s.exhaustValveRpm);
-    double fi = intakeFlap > 0.5 ? (rpm > s.secondaryPortRpm - 250) : (rpm > s.secondaryPortRpm);
+    double fi = intakeFlap > 0.5 ? (rpm > inletRpm - 250) : (rpm > inletRpm);
     if (u.exhaustFlap >= 0) fx = u.exhaustFlap;
     exhaustFlap = clampv(exhaustFlap + clampv(fx - exhaustFlap, -dt / 0.25, dt / 0.25), 0.0, 1.0);
     intakeFlap = clampv(intakeFlap + clampv(fi - intakeFlap, -dt / 0.25, dt / 0.25), 0.0, 1.0);

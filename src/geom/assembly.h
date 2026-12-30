@@ -43,10 +43,18 @@ struct Datums {
     Xform bankMirror(int b) const;
     // Valves in cylinder coordinates: k = 0/1 intake pair, 2/3 exhaust pair. A lever pushes each one open: on the LFA a
     // finger that pivots outboard of the valve, on the K24 a rocker on a shaft near the spark plugs. out points from the
-    // valve towards the pivot, pad is where the cam presses.
+    // valve towards the pivot, pad is where the cam presses. The Ducati has fingers like the LFA's to open the valves, and
+    // no springs: a second rocker with a fork under the valve's collar follows a lobe of its own and pulls the valve shut.
     struct Valve { Vec3 seat, axis, tip, out, pivot, cam; };
     Valve valve(int k) const;
-    bool rockers = false;
+    bool rockers = false, desmo = false;
+    // Closing rocker, seen from its pivot: along the valve and towards it
+    struct Closer { float armY = 0, armZ = 0, padY = 0, padZ = 0, padR = 0; } closer;      // fork under the collar; pad on the lobe
+    Vec3 closerPivot(const Valve& v) const { return v.tip - v.out * closer.armZ - v.axis * 0.0020f; }
+    float closerAngle(float lift) const {              // how far it has turned when the valve is open that far
+        const float r = std::hypot(closer.armZ, closer.armY);
+        return std::atan2(closer.armY, closer.armZ) + std::asin(clampf((lift - closer.armY) / r, -1, 1));
+    }
     float inAng, exAng, stemLen = 0.104f, finger = 0.040f, padOff = 0.015f, camR = 0.016f, padH = 0.0055f, ratio;
     float roof = 0.0115f;                              // height of the combustion chamber roof above the deck
     Vec3 inFlange, inDir, exFlange, exDir;             // port exits in cylinder coordinates
@@ -55,7 +63,7 @@ struct Datums {
     float camEnd = 0.011f;                             // the last cam bearings sit this far inside the ends of the head
 };
 
-enum class Anim : uint8_t { Static, Crank, Rod, Piston, Valve, Spring, Finger, HighRocker, Cam, Plate, Fan, Accessory, Chain, Belt, Shaft, HalfShaft, Flap, Engine };
+enum class Anim : uint8_t { Static, Crank, Rod, Piston, Valve, Spring, Finger, HighRocker, Closer, Cam, Plate, Horn, Fan, Accessory, Chain, Belt, Shaft, HalfShaft, Flap, Engine, ClutchHub, Output };
 
 enum Group : int { gBlock, gHeads, gCovers, gFront, gRotating, gValvetrain, gIntake, gExhaust, gCooling, gOil, gDrive, gStand, gFloor, gGroups };
 
@@ -79,12 +87,12 @@ struct Part {
     size_t tris = 0;
 };
 
-struct ChainLoop { Path path; int links = 0; float pitch = 0; };
+struct ChainLoop { Path path; int links = 0; float pitch = 0; float teeth = 23; };      // teeth: links that pass for every turn of the crank
 
 struct Assembly {
     std::vector<Mesh> meshes;
     std::vector<Part> parts;
-    std::vector<ChainLoop> chains;          // timing chains, one per bank
+    std::vector<ChainLoop> chains;          // timing chains, one per bank; and on the Ducati the one to the rear wheel
     std::array<std::vector<Vec3>, kMaxCyl> headers; // routed primary centrelines
     float headerLen[kMaxCyl]{};             // achieved developed lengths, m
     float headerGap = 0, headerBend = 0, pipeBend = 0, pipeLen = 0, openTail = 0, secondaryLen = 0;   // routing quality
@@ -118,6 +126,11 @@ void buildCivicBlock(BuildContext& c);
 void buildCivicIntake(BuildContext& c);
 void buildCivicExhaust(BuildContext& c);
 void buildCivicSystems(BuildContext& c);
+void buildV4rRotating(BuildContext& c);
+void buildV4rBlock(BuildContext& c);
+void buildV4rIntake(BuildContext& c);
+void buildV4rExhaust(BuildContext& c);
+void buildV4rSystems(BuildContext& c);
 void floorPart(BuildContext& c);                  // what everything stands on
 
 // Generates the whole machine. progress receives 0..1 and a short description of the current step.

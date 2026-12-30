@@ -24,6 +24,19 @@ Datums::Datums(const EngineSpec& s) : cylinders(s.cylinders), banks(s.banks), th
         frontX = half + 0.004f; rearX = -half - 0.004f;
         return;
     }
+    if (s.machine == Machine::V4r) {
+        // Narrow included angle, steep ports, short valves, and each camshaft with an opening and a closing lobe for every valve
+        desmo = true; camEnd = 0.0120f;
+        stemLen = 0.0840f; finger = 0.0330f; padOff = 0.0120f; camR = 0.0130f; padH = 0.0050f;
+        closer = {-0.0098f, 0.0250f, 0.0198f, 0.0053f, 0.0040f};
+        roof = 0.0115f * B / 0.088f; railU = 0.0880f;
+        const float w = 0.4f + 0.6f * B / 0.081f;
+        inFlange = {0, deck + 0.046f, -0.0600f * w}; inDir = normalize({0, 0.62f, -0.78f});
+        exFlange = {0, deck + 0.036f, 0.0660f * w}; exDir = normalize({0, 0.42f, 0.91f});
+        ratio = finger / (finger - padOff);
+        frontX = half + 0.004f; rearX = -half - 0.004f;
+        return;
+    }
     ratio = finger / (finger - padOff);
     const float k = B / 0.088f;
     roof *= k;
@@ -81,8 +94,10 @@ Assembly buildAssembly(const EngineSpec& s, const v10::Engine& e, const std::fun
                                  {buildExhaust, "Bending the equal-length manifolds", 0.14f}, {buildSystems, "Plumbing coolant and oil", 0.12f}};
     static const Family civic[] = {{buildCivicBlock, "Casting the block and the cylinder head", 0.36f}, {buildRotating, "Forging the crankshaft, rods and pistons", 0.18f}, {buildCivicIntake, "Casting the intake manifold", 0.16f},
                                    {buildCivicExhaust, "Bending the header and the exhaust", 0.14f}, {buildCivicSystems, "Fitting gearbox, radiator and belts", 0.12f}};
-    static_assert(std::size(lfa) == std::size(civic));
-    const Family* fam = s.machine == Machine::Civic ? civic : lfa;
+    static const Family v4r[] = {{buildV4rBlock, "Casting the crankcase and the cylinder heads", 0.36f}, {buildV4rRotating, "Forging the crankshaft, grinding the desmo lobes", 0.18f}, {buildV4rIntake, "Moulding the air box", 0.16f},
+                                 {buildV4rExhaust, "Bending the exhaust", 0.14f}, {buildV4rSystems, "Fitting clutch, radiators and chain", 0.12f}};
+    static_assert(std::size(lfa) == std::size(civic) && std::size(lfa) == std::size(v4r));
+    const Family* fam = s.machine == Machine::Civic ? civic : s.machine == Machine::V4r ? v4r : lfa;
     constexpr size_t kN = std::size(lfa);
     std::array<Assembly, kN> part;
     std::mutex m;
@@ -111,14 +126,16 @@ Assembly buildAssembly(const EngineSpec& s, const v10::Engine& e, const std::fun
         Assembly& q = k == 3 ? a : part[k];
         const int base = int(meshes.size());
         for (Mesh& w : q.meshes) meshes.push_back(std::move(w));
-        for (Part& w : q.parts) { w.mesh += base; parts.push_back(std::move(w)); }
+        for (Part& w : q.parts) { w.mesh += base; if (w.anim == Anim::Chain) w.idx += int(chains.size()); parts.push_back(std::move(w)); }
         for (ChainLoop& w : q.chains) chains.push_back(std::move(w));
     }
     a.meshes = std::move(meshes); a.parts = std::move(parts); a.chains = std::move(chains);
     if (progress) progress(1.0f, "Uploading to the graphics card");
     static const char* enclosed[] = {"connecting rod", "piston", "intake valve", "exhaust valve", "intake spring", "exhaust spring", "intake finger", "exhaust finger", "follower pivots", "right intake camshaft", "right exhaust camshaft",
                                      "left intake camshaft", "left exhaust camshaft", "chain inner links", "chain outer links", "chain guide", "flywheel and clutch", "cylinder liners", "valve guides and seats", "spark plugs", "catalyst bricks", "muffler internals",
-                                     "bypass flap", "propeller shaft", "throttle plate", "crankshaft", "VTEC intake rocker", "VTEC exhaust rocker", "rocker shafts", "intake camshaft", "exhaust camshaft"};
+                                     "bypass flap", "propeller shaft", "throttle plate", "crankshaft", "VTEC intake rocker", "VTEC exhaust rocker", "rocker shafts", "intake camshaft", "exhaust camshaft",
+                                     "opening rocker, intake", "opening rocker, exhaust", "closing rocker, intake", "closing rocker, exhaust", "front intake camshaft", "front exhaust camshaft", "rear intake camshaft", "rear exhaust camshaft",
+                                     "gearbox gear", "gearbox input shaft", "movable horns", "filter panel", "primary idler", "camshaft caps", "alternator stator"};
     for (Part& p : a.parts) { p.tris = a.meshes[size_t(p.mesh)].tris(); for (const char* n : enclosed) p.hidden |= p.name == n; }
     return a;
 }

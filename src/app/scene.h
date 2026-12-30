@@ -23,7 +23,7 @@ struct ViewOptions {
 struct Camera { Vec3 at{0, 0.2f, 0}; float yaw = 0.8f, pitch = 0.35f, dist = 2.2f, fov = 0.60f; Vec3 eye() const { return at + Vec3{std::cos(pitch) * std::cos(yaw), std::sin(pitch), std::cos(pitch) * std::sin(yaw)} * dist; } };
 
 struct Preset { const char *name, *brief; Camera cam; ViewOptions view; };     // brief: label for narrow windows
-const std::vector<Preset>& presets(v10::Machine m);          // the same eight views of either car
+const std::vector<Preset>& presets(v10::Machine m);          // the same eight views of every machine
 
 // Owns the generated machine and turns simulation snapshots into renderer frames.
 class Scene {
@@ -53,6 +53,7 @@ private:
     v10::Rng rng_;
     double fanAngle_[3]{};
     float shaft_ = 0;
+    double out_ = 0, hub_ = 0;             // the Ducati's gearbox output shaft and clutch hub, rad
 };
 
 }  // namespace app

@@ -30,7 +30,8 @@ endif()
 file(GLOB MESHOPT third_party/meshoptimizer/*.cpp)
 add_library(v10geom STATIC src/geom/mesh.cpp src/geom/sdf.cpp src/geom/assembly.cpp src/geom/router.cpp src/geom/fittings.cpp
   src/geom/parts_block.cpp src/geom/parts_rotating.cpp src/geom/parts_intake.cpp src/geom/parts_exhaust.cpp src/geom/parts_systems.cpp
-  src/geom/civic_block.cpp src/geom/civic_intake.cpp src/geom/civic_exhaust.cpp src/geom/civic_systems.cpp ${MESHOPT})
+  src/geom/civic_block.cpp src/geom/civic_intake.cpp src/geom/civic_exhaust.cpp src/geom/civic_systems.cpp
+  src/geom/v4r_block.cpp src/geom/v4r_rotating.cpp src/geom/v4r_intake.cpp src/geom/v4r_exhaust.cpp src/geom/v4r_systems.cpp ${MESHOPT})
 target_include_directories(v10geom PUBLIC src)
 target_link_libraries(v10geom PUBLIC v10core Threads::Threads)
 
@@ -45,13 +46,16 @@ target_include_directories(imgui PUBLIC third_party/imgui)
 target_link_libraries(imgui PUBLIC SDL3::SDL3 OpenGL::GL)
 add_library(window STATIC src/app/simthread.cpp src/app/hud.cpp src/app/widgets.cpp)
 target_link_libraries(window PUBLIC v10app imgui)
-# One program for each car, from the same source: SIM_CAR is a v10::Machine
+# One program for each machine, from the same source: SIM_CAR is a v10::Machine
 add_executable(v10sim src/app/main.cpp)
 target_compile_definitions(v10sim PRIVATE SIM_CAR=Lfa)
 target_link_libraries(v10sim window)
 add_executable(k24sim src/app/main.cpp)
 target_compile_definitions(k24sim PRIVATE SIM_CAR=Civic)
 target_link_libraries(k24sim window)
+add_executable(v4rsim src/app/main.cpp)
+target_compile_definitions(v4rsim PRIVATE SIM_CAR=V4r)
+target_link_libraries(v4rsim window)
 add_executable(shot tools/shot.cpp)
 target_link_libraries(shot v10app)
 
@@ -75,6 +79,8 @@ target_link_libraries(test_engine v10core Threads::Threads)
 
 add_executable(test_civic tests/test_civic.cpp)
 target_link_libraries(test_civic v10core Threads::Threads)
+add_executable(test_v4r tests/test_v4r.cpp)
+target_link_libraries(test_v4r v10core Threads::Threads)
 add_executable(test_extremes tests/test_extremes.cpp)
 target_link_libraries(test_extremes v10core Threads::Threads)
 add_executable(test_sound tests/test_sound.cpp)
@@ -84,8 +90,9 @@ enable_testing()
 add_test(NAME gas COMMAND test_gas)
 add_test(NAME engine COMMAND test_engine)
 add_test(NAME civic COMMAND test_civic)
-# One car at a time, so that ctest -j can run them side by side
-foreach(car lfa civic)
+add_test(NAME v4r COMMAND test_v4r)
+# One machine at a time, so that ctest -j can run them side by side
+foreach(car lfa civic v4r)
   add_test(NAME geometry_${car} COMMAND test_geom ${car})
   add_test(NAME extremes_${car} COMMAND test_extremes ${car})
   add_test(NAME sound_${car} COMMAND test_sound ${car})

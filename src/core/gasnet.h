@@ -85,6 +85,9 @@ public:
     EndFlow connectThrottle(const PipeEnd& a, const PipeEnd& b, float areaFrac);
     // Several right ends merging into the left end of one pipe, conserving axial momentum.
     void connectMerge(const PipeEnd* in, int n, const PipeEnd& out);
+    // The right end of one pipe against the left end of the next, both inside a chamber, with a gap between them. Shut, one
+    // runs on into the other; open, each breathes from the chamber through a mouth of its own; in between, some of both.
+    void connectGap(const PipeEnd& a, const PipeEnd& b, int hostCell, float open, float kIn, float dt);
     // Short orifice path between two cells (perforations, filters, internal tubes) with gas inertia.
     void connectCells(int a, int b, float area, float loss, float inertLen, float& mdotState, float dt, float resist = 0);      // resist: flow resistance of packing, Pa s/m
 

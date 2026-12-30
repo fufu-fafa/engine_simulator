@@ -109,9 +109,13 @@ public:
 
     // Pipe indices; -1 is a pipe this engine does not have. With a single throttle iClean[0] is the space inside the filter
     // element, iDuct[0] the pipe to the throttle and iDuct[1] the neck behind it; iSub is the resonator, iMufA the muffler.
+    // The Panigale has a raised horn iHorn on every trumpet; its iExh[0] is the common pipe behind the two secondaries, and
+    // of the silencer's three chambers it has the first two.
+    int iHorn[kMaxCyl];
     int iPort[kMaxCyl], iTrumpet[kMaxCyl], iPrimary[kMaxCyl], iPlenum = -1, iDuct[2] = {-1, -1}, iDirty[2] = {-1, -1}, iClean[2] = {-1, -1}, iSnork[2] = {-1, -1}, iSnork2[2] = {-1, -1};
     int iSecondary[2] = {-1, -1}, iExh[2] = {-1, -1}, iSub = -1, iMufA = -1, iMufB = -1, iMufR = -1, iTubeA[2] = {-1, -1}, iTubeB[2] = {-1, -1}, iTip[kMaxTips] = {-1, -1, -1};
     int plenumCell[kMaxCyl];
+    double catalystAt() const { return std::min(spec.catStart, spec.secondaryLen - spec.catLen - 0.060); }      // the Panigale's, along each secondary
     std::vector<int> exhaustPath(int c) const;     // the pipes that cylinder c's exhaust passes on its way out, tailpipe not included
     // Exhaust-side wall model, one entry per gas cell
     std::vector<int> wallCells;
@@ -134,13 +138,17 @@ private:
     void build();
     void buildLfa();
     void buildCivic();
+    void buildV4r();
     void coupleLfa();
     void coupleCivic();
+    void coupleV4r();
     void gasStep(float h);
     void airLfa(float h);                          // from the open air to the plenum
     void airCivic(float h);
+    void airV4r(float h);
     void exhaustLfa(float h);                      // from the primaries to the open air
     void exhaustCivic(float h);
+    void exhaustV4r(float h);
     CamProfile lobe(const Cylinder& c, bool exhaust) const;      // the one that works the valves now
     void crankStep(double h);
     void cylinderStep(Cylinder& c, const EndFlow& in, const EndFlow& ex, double h);
