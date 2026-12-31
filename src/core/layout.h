@@ -22,6 +22,8 @@ struct Layout {
     double rearAxleX = 0;             // LFA: from the published 2,605 mm wheelbase
     P3 tip[kMaxTips];                 // outlet centres; a stacked trio on the LFA
     P3 openTip{0, 0, 0};              // motorcycles: mouth of the straight pipe, further back than the silencer's outlets
+    P3 raceTip[kMaxTips];             // outlets of the racing exhaust; in the cars they are where the others are
+    P3 fork{0, 0, 0};                 // Ducati: where its pipe has forked into two
     P3 out{-1, 0, 0};                 // the way the exhaust leaves them
     P3 snorkel[2];                    // intake mouths, right / left; the Miata has one
     P3 plenum, block;
@@ -33,8 +35,8 @@ struct Layout {
     P3 vent;                          // where steam escapes from the coolant tank
 
     bool ownOpenTip = false;
-    // Where the gas of outlet k comes out, with the silencers fitted or without
-    P3 outlet(int k, bool straight) const { return straight && ownOpenTip ? openTip : tip[k]; }
+    // Where the gas of outlet k comes out of either exhaust
+    P3 outlet(int k, ExhaustFit f) const { return !ownOpenTip || f == ExhaustFit::Stock ? tip[k] : f == ExhaustFit::Race ? raceTip[k] : openTip; }
 
     explicit Layout(const EngineSpec& s) {
         if (s.machine == Machine::V4r) {
@@ -46,6 +48,9 @@ struct Layout {
             ownOpenTip = true;
             openTip = {-0.130, muffler.y + 0.030, muffler.z + 0.5 * mufflerDepth - 0.925 * (s.throughLen + s.openTailLen)};      // as far as its length reaches in a gentle bend
             out = {0, 0.10, -0.995};
+            fork = {0, 0.330, -0.590};                                       // under the seat, above where the rear wheel would be
+            const double l = s.race.tailLen - 0.0090;                        // what is left of it after a slight bend outward
+            for (int k = 0; k < kMaxTips; ++k) raceTip[k] = {(k == 1 ? 1 : -1) * 0.062, fork.y + l * out.y, fork.z + l * out.z};
             for (int k = 0; k < 2; ++k) snorkel[k] = {(k ? 1 : -1) * 0.110, 0.330, 0.640};       // in the nose, right / left
             plenum = {0, 0.400, 0.020};
             block = {0, 0.10, 0};
@@ -70,6 +75,7 @@ struct Layout {
             ownOpenTip = true;
             openTip = {0.150, muffler.y + 0.065, 0};
             openTip.z = front + std::sqrt(sqr(0.985 * (s.throughLen + s.openTailLen)) - sqr(openTip.x) - sqr(0.065));
+            for (P3& t : raceTip) t = {0.205, muffler.y + 0.115, front + 0.640};           // on the right, higher than the stock one
             for (int k = 0; k < 2; ++k) snorkel[k] = {(k ? -1 : 1) * 0.060, 0.335, -0.660};       // one opening in the nose, parted by the steering head
             plenum = {0, 0.430, 0.040};
             block = {0, 0.10, -0.05};

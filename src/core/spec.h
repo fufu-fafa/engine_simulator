@@ -19,6 +19,21 @@ constexpr int kMaxTips = 3;
 
 enum class Machine : uint8_t { Lfa, Miata, V4r, S1000rr };      // decides how the pipes are laid out and what the car, or the motorcycle, around them looks like
 
+// What the engine breathes out through: as it was sold, a racing system, or open pipes
+enum class ExhaustFit : uint8_t { Stock, Race, Straight };
+
+// The racing system: freer catalysts or none, and straight-through silencers, plain pipe with holes in its wall and packing around it
+struct RaceExhaust {
+    double catalyst = 0;             // cells of the catalysts against the stock ones' (which are of 600 per square inch); 0 = none fitted
+    int tips = 1;                    // outlets, each with a silencer of its own
+    double linkLen = 0;              // Ducati: from where the stock silencer's first chamber ended up to where the pipe forks
+    double tailLen = 0, tailDia = 0; // last pipe before each outlet; the Miata keeps its own
+    // Each silencer: where it begins, length, room for the packing around the pipe. Counted along the last pipe; on the LFA from
+    // where the main silencer began, on the Miata from the collector
+    double canStart = 0, canLen = 0, canVol = 0;
+    double holes = 0.35, packing = 200.0;      // [E] open share of the pipe's wall inside it; flow resistance of 2 cm of glass wool, Pa s/m
+};
+
 struct ValveSpec {
     double dia;        // head diameter, m (two valves per cylinder)
     double lift;       // peak lift, m
@@ -50,6 +65,18 @@ struct EcuMap {
                                                     // cylinders that burned: coasting without fuel they fill with fresh air alone
 };
 extern const EcuMap kLfaMap, kMiataMap, kV4rMap, kS1000rrMap;    // in ecu.cpp
+
+// Headers and engine management made for one engine with one exhaust, instead of the ones it was sold with: found by tools/match.cpp,
+// within what can be laid out around the engine [F]. The mixture stays as it is, and so does everything about idling
+struct CamTable { double rpm[17], in[17], ex[17]; };      // full-load lobe centres, crank degrees
+struct ExhaustMatch {
+    double primaryLen, primaryDia, primaryDia2, secondaryLen, secondaryDia;       // as in EngineSpec; 0 where the engine has no such pipe
+    double vtecRpm, hornRpm;                        // when the lobes change over, when the horns are raised; 0 likewise
+    double air[9];                                  // trapped air at full load against that in EcuMap::air, at EcuMap::airRpm
+    CamTable cams{};                                // instead of EcuMap's. Empty where the camshafts cannot be turned
+    bool turnsCams() const { return cams.rpm[16] > 0; }
+};
+extern const ExhaustMatch kLfaMatch[3], kMiataMatch[3], kV4rMatch[3], kS1000rrMatch[3];       // by ExhaustFit, in ecu.cpp
 
 struct EngineSpec {
     Machine machine = Machine::Lfa;
@@ -168,8 +195,12 @@ struct EngineSpec {
     double transferLen = 0.20, transferDia = 0.045;       // [E] two tubes between each pair of chambers
     double tipLen = 0.31, tipDia = 0.0650;                // [F] each of the three tailpipes
     double exhaustValveRpm = 3000.0; // [P] muffler bypass opens above this speed
+    ExhaustFit exhaustFit = ExhaustFit::Stock;
+    const ExhaustMatch* match = nullptr;      // headers and map made for that exhaust, if they are fitted: see fitted()
+    // Nobody publishes the dimensions of a racing exhaust for this car. [E]: metal catalysts of 200 cells, no sub muffler, and for
+    // each bank a silencer of 300 x 140 mm in place of the shared one
+    RaceExhaust race{1.0 / 3, 2, 0, 0.372, 0.0660, 0.060, 0.300, 0.0035};
     // Straight-piped: catalysts and both silencers cut out, each bank's pipe running on, open, to an outlet of its own
-    bool straightPipe = false;
     double openTailLen = 0.388;      // [E] from where the main silencer ended to the mouth of such a pipe
     int tips = 3;                    // [P] outlets with the silencers in place
     int openTips = 0;                // outlets without them; 0 = one for every bank
@@ -244,7 +275,14 @@ struct EngineSpec {
     double recipMass() const { return pistonMass + wristMass + rodSmallFrac * rodMass; }
     double rotMass() const { return (1.0 - rodSmallFrac) * rodMass; }
     double deckHeight() const { return crankR() + rodLength + compHeight; }
-    int outlets() const { return straightPipe ? (openTips ? openTips : banks) : tips; }
+    // The same engine with another exhaust, and with headers and a map to match it or without
+    EngineSpec fitted(ExhaustFit f, bool matched) const;
+    void breatheAs(const EngineSpec& o);             // takes over all that fitted() may have changed there
+    bool stockExhaust() const { return exhaustFit == ExhaustFit::Stock; }
+    bool raceExhaust() const { return exhaustFit == ExhaustFit::Race; }
+    bool straightPipe() const { return exhaustFit == ExhaustFit::Straight; }
+    double catalyst() const { return catLen <= 0 || straightPipe() ? 0.0 : raceExhaust() ? race.catalyst : 1.0; }       // see RaceExhaust; 0 = none fitted
+    int outlets() const { return stockExhaust() ? tips : raceExhaust() ? race.tips : openTips ? openTips : banks; }
     int fly() const { return 2 + throws; }           // the flywheel's place in the crank's chain of masses
     double midThrow() const { return 0.5 * (throws - 1); }
     double limit() const { return topCut > 0 ? topCut : fuelCut; }      // the highest the engine ever turns
@@ -325,6 +363,9 @@ inline EngineSpec miataK24() {
     s.subHoles = 0.30; s.subPacking = 900.0;                                              // [E]
     s.exhaustValveRpm = 0; s.airPump = 0; s.tips = 1;
     s.catLen = 0; s.catStart = 0;
+    // KPower's race system for this car is what it has already: a resonator and a straight-through muffler. One step further on
+    // the resonator goes, and the muffler makes way for a round one of 340 x 145 mm [E]
+    s.race = {0, 1, 0, 0, 0, 2.250, 0.340, 0.0042};
 
     // --- Cooling and oil: an aluminium radiator in the nose, wet sump --------------------------------------------------
     s.radiators = 1; s.radWidth = 0.560; s.radHeight = 0.340; s.radDepth = 0.040;         // [E]
@@ -366,6 +407,7 @@ inline EngineSpec miataK24() {
 //   f  TopSpeed and ThrottleCraze, who quote Ducati's data sheet for the 2019 V4 R; the horns' lengths are those of the
 //      Streetfighter V4
 //   g  TotalMotorcycle, who quote Ducati's press kit for the 1,103 cc engine: air box, camshaft drive, sump
+//   h  Ducati's accessories pages for the V4 R's racing exhaust, as a search engine quotes them
 // The crank lies across the bike and turns against its wheels. In here X points along it to the left of the bike, where
 // the alternator is, and Z ahead. Bank 0 is the front one, 42 degrees above the horizontal [P d]; bank 1 leans back.
 inline EngineSpec panigaleV4R() {
@@ -432,6 +474,9 @@ inline EngineSpec panigaleV4R() {
     s.tips = 2; s.tipLen = 0.110; s.tipDia = 0.0487;                                      // [P f], [E], [F]
     s.exhaustValveRpm = 6000;              // [E]
     s.openTips = 1; s.openTailLen = 0.300; // [E]
+    // The racing exhaust that Ducati sells for it: titanium, no catalysts, two silencers under the seat [P h]. Its headers are its
+    // own as well; here it keeps the stock ones, and all lengths and sizes are [E]
+    s.race = {0, 2, 0.690, 0.420, 0.0500, 0.110, 0.280, 0.0018};
     s.subLen = 0; s.subVol = 0; s.airPump = 0;
 
     // --- Cooling and oil: a radiator in the nose with the oil cooler below it, semi-dry sump [P c] ------------------------
@@ -484,6 +529,7 @@ struct V4rData {
 //   d  mcnews.com.au, Steve Martin on the same occasion
 //   e  MotoStatz, who timed one and quote its speed in every gear
 //   f  K46, the engine before it: rods as sold for it, and its camshafts as measured by tuners (Urge Designs, s1000rrforum.com)
+//   g  alpha Racing on Akrapovic's Evolution Line for the K67: layout, gains against stock, noise
 // The crank lies across the bike and turns the way its wheels do. In here X points along it to the right, where the timing
 // chain [P] and the clutch are, and Z to the rear. The cylinders lean ahead. BMW may well count them from the other end:
 // here number 1 is on the right, next to the chain; the firing order reads the same either way.
@@ -552,6 +598,9 @@ inline EngineSpec bmwS1000RR() {
     s.mufStart = 0.165; s.mufLen = 0.205; s.mufVol = 0.0021; s.subHoles = 0.30; s.subPacking = 900.0;       // [E] that second one
     s.exhaustValveRpm = 7000;              // [E]
     s.openTips = 1; s.openTailLen = 0.445; // [E]
+    // A full racing system as Akrapovic makes one: 4 into 2 into 1, no catalysts, one silencer on the right [P g]. It keeps the
+    // stock header here, and the rest is [E]
+    s.race = {0, 1, 0, 0.575, 0.0619, 0.255, 0.300, 0.0036};
     s.subLen = 0; s.subVol = 0; s.airPump = 0;
 
     // --- Cooling and oil ----------------------------------------------------------------------------------------------------
@@ -598,6 +647,27 @@ struct S1000rrData {
     static constexpr double wheelShare = wheelKW / powerKW;                                                       // [D]
     static constexpr double to200 = 6.55, quarter = 10.12, topSpeed = 317.7;                                      // (e) s, s, km/h with the 299 km/h limiter removed
 };
+
+inline const ExhaustMatch& matchOf(Machine m, ExhaustFit f) { return (m == Machine::Miata ? kMiataMatch : m == Machine::V4r ? kV4rMatch : m == Machine::S1000rr ? kS1000rrMatch : kLfaMatch)[int(f)]; }
+
+inline void EngineSpec::breatheAs(const EngineSpec& o) {
+    exhaustFit = o.exhaustFit; match = o.match;
+    primaryLen = o.primaryLen; primaryDia = o.primaryDia; primaryDia2 = o.primaryDia2; secondaryLen = o.secondaryLen; secondaryDia = o.secondaryDia;
+    vtecRpm = o.vtecRpm; hornRpm = o.hornRpm;
+}
+
+// Only ever goes from the headers and map it was sold with to others: keep the original to go back
+inline EngineSpec EngineSpec::fitted(ExhaustFit f, bool matched) const {
+    EngineSpec s = *this;
+    s.exhaustFit = f;
+    if (!matched) return s;
+    const ExhaustMatch& m = matchOf(machine, f);
+    s.match = &m;
+    s.primaryLen = m.primaryLen; s.primaryDia = m.primaryDia; s.primaryDia2 = m.primaryDia2;
+    s.secondaryLen = m.secondaryLen; s.secondaryDia = m.secondaryDia;
+    s.vtecRpm = m.vtecRpm; s.hornRpm = m.hornRpm;
+    return s;
+}
 
 inline EngineSpec specOf(Machine m) { return m == Machine::Miata ? miataK24() : m == Machine::V4r ? panigaleV4R() : m == Machine::S1000rr ? bmwS1000RR() : EngineSpec{}; }
 

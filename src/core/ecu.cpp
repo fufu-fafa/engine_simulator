@@ -77,6 +77,43 @@ const EcuMap kS1000rrMap = {
     // cold there is little old gas about to slow the burning: a spark as early as the warm engine likes would hold the crank back
     12500, 0.80, 0.60, 0.25, 0.04, true, true};
 
+// Headers and maps to match each exhaust: the stock one, the racing one, the straight pipes. All of it from tools/match.cpp, which looks at
+// full load only; headers within what can be laid out around the engine
+const ExhaustMatch kLfaMatch[3] = {
+    {0.7714, 0.04200, 0.00000, 0.0000, 0.00000, 0, 0, {1.000, 1.000, 0.966, 0.980, 0.970, 0.979, 0.947, 0.977, 0.964},
+     {{1000, 1500, 2000, 2500, 3000, 3500, 4000, 4500, 5000, 5500, 6000, 6500, 7000, 7500, 8000, 8500, 9000},
+      {112, 104, 98, 98, 98, 88, 88, 88, 98, 98, 98, 99, 108, 108, 109, 118, 117},
+      {120, 120, 119, 118, 116, 104, 104, 104, 116, 116, 117, 116, 115, 104, 104, 104, 104}}},
+    {0.6366, 0.04300, 0.00000, 0.0000, 0.00000, 0, 0, {1.000, 1.000, 1.019, 1.031, 1.055, 1.000, 1.007, 0.996, 0.979},
+     {{1000, 1500, 2000, 2500, 3000, 3500, 4000, 4500, 5000, 5500, 6000, 6500, 7000, 7500, 8000, 8500, 9000},
+      {112, 98, 88, 88, 88, 88, 88, 88, 88, 88, 88, 96, 100, 102, 108, 108, 110},
+      {120, 116, 92, 96, 92, 104, 104, 92, 104, 104, 103, 104, 104, 104, 104, 104, 104}}},
+    {0.7459, 0.04200, 0.00000, 0.0000, 0.00000, 0, 0, {1.000, 1.000, 1.035, 1.015, 1.044, 1.001, 1.043, 0.992, 0.974},
+     {{1000, 1500, 2000, 2500, 3000, 3500, 4000, 4500, 5000, 5500, 6000, 6500, 7000, 7500, 8000, 8500, 9000},
+      {112, 88, 88, 108, 88, 88, 88, 88, 88, 88, 88, 98, 98, 100, 110, 118, 118},
+      {120, 93, 99, 128, 104, 92, 96, 110, 92, 96, 105, 104, 104, 104, 104, 104, 104}}}};
+const ExhaustMatch kMiataMatch[3] = {
+    {0.4300, 0.03950, 0.03950, 0.3179, 0.06060, 4500, 0, {1.000, 1.000, 1.018, 0.987, 0.947, 0.956, 0.966, 0.981, 0.989},
+     {{1000, 1500, 2000, 2500, 3000, 3500, 4000, 4450, 4550, 5000, 5500, 6000, 6500, 7000, 7500, 8000, 8500},
+      {100, 80, 80, 91, 92, 86, 83, 82, 84, 90, 98, 105, 109, 115, 122, 122, 122},
+      {113, 113, 113, 113, 113, 113, 113, 113, 113, 113, 113, 113, 113, 113, 113, 113, 113}}},
+    {0.4300, 0.03950, 0.03950, 0.2900, 0.06200, 4500, 0, {1.000, 1.000, 1.006, 0.984, 0.953, 0.941, 0.968, 0.983, 0.990},
+     {{1000, 1500, 2000, 2500, 3000, 3500, 4000, 4450, 4550, 5000, 5500, 6000, 6500, 7000, 7500, 8000, 8500},
+      {100, 80, 80, 86, 89, 86, 86, 86, 91, 93, 98, 104, 108, 115, 122, 122, 122},
+      {113, 113, 113, 113, 113, 113, 113, 113, 113, 113, 113, 113, 113, 113, 113, 113, 113}}},
+    {0.4385, 0.03950, 0.03950, 0.3143, 0.06200, 4500, 0, {1.000, 1.000, 0.967, 1.019, 0.930, 0.962, 0.955, 0.986, 0.988},
+     {{1000, 1500, 2000, 2500, 3000, 3500, 4000, 4450, 4550, 5000, 5500, 6000, 6500, 7000, 7500, 8000, 8500},
+      {100, 80, 80, 81, 98, 86, 81, 80, 84, 92, 98, 105, 107, 115, 122, 122, 122},
+      {113, 113, 113, 113, 113, 113, 113, 113, 113, 113, 113, 113, 113, 113, 113, 113, 113}}}};
+const ExhaustMatch kV4rMatch[3] = {
+    {0.4310, 0.03213, 0.00000, 0.4302, 0.05895, 0, 13300, {1.000, 1.000, 0.966, 0.983, 0.944, 0.940, 0.933, 0.939, 0.952}},
+    {0.4349, 0.03274, 0.00000, 0.4874, 0.05486, 0, 13300, {1.000, 1.000, 1.069, 0.961, 0.917, 0.941, 0.941, 0.951, 0.955}},
+    {0.4760, 0.03591, 0.00000, 0.4703, 0.05900, 0, 12900, {1.000, 1.000, 1.003, 0.983, 0.947, 0.901, 0.915, 0.938, 0.948}}};
+const ExhaustMatch kS1000rrMatch[3] = {
+    {0.4695, 0.03153, 0.00000, 0.3078, 0.05376, 9375, 10875, {1.000, 1.000, 0.989, 0.983, 0.947, 1.028, 0.977, 0.957, 0.980}},
+    {0.4400, 0.03581, 0.00000, 0.2943, 0.05900, 9375, 10875, {1.000, 1.000, 0.976, 0.995, 0.958, 1.033, 0.979, 0.976, 0.992}},
+    {0.4418, 0.03368, 0.00000, 0.2907, 0.05900, 9375, 12375, {1.000, 1.000, 0.966, 0.988, 0.969, 1.008, 0.998, 0.975, 0.987}}};
+
 double Ecu::plateArea(double open) {
     // Butterfly in a round bore: closed at 7 degrees, shaft and plate block part of the bore when open.
     const double a = (7.0 + 81.0 * clampv(open, 0.0, 1.0)) * kDeg;
@@ -95,6 +132,12 @@ double Ecu::airMap(const EcuMap& map, double load, double rpm) {
     while (load >= O[j + 1]) ++j;
     const double u = (rpm - R[i]) / (R[i + 1] - R[i]), v = (load - O[j]) / (O[j + 1] - O[j]);
     return below * lerpv(lerpv(M[i][j], M[i][j + 1], v), lerpv(M[i + 1][j], M[i + 1][j + 1], v), u);
+}
+
+double Ecu::airOf(const EngineSpec& s, double load, double rpm) {
+    const double a = airMap(*s.map, load, rpm);
+    // Behind nearly closed throttles an engine draws the same air whatever its exhaust
+    return s.match ? a * lerpv(1.0, interp(s.map->airRpm, s.match->air, rpm), smooth01((load - 0.15) / 0.45)) : a;
 }
 
 double Ecu::speed(const Engine& e) const {
@@ -117,7 +160,7 @@ double Ecu::plannedFuel(const Engine& e, int c) const {
         const double plate = 1.5 * clampv(move, 0.0, t / 0.085) * std::min(1.0, 2500.0 / rpm);
         ahead = manifold + clampv(std::max(manifoldRate * std::min(t, 0.05), plate), -0.25, std::max(0.0, 1.0 - manifold));
     }
-    double air = full * airMap(map, ahead, rpm) * (map.idleApart ? lerpv(airLearn[c], airLearnIdle[c], nearIdle(ahead)) : airLearn[c]);
+    double air = full * airOf(e.spec, ahead, rpm) * (map.idleApart ? lerpv(airLearn[c], airLearnIdle[c], nearIdle(ahead)) : airLearn[c]);
     if (cranking > 0) air = 0.85 * full * std::min(1.0, airMap(map, ahead, 700) + 0.35);
     const double cold = clampv((330.0 - e.thermal.head[c]) / 60.0, 0.0, 1.0);
     const double want = air / (kAFs * lambdaTarget) * lambdaTrim[e.cyl[c].bank];
@@ -150,7 +193,7 @@ void Ecu::onCycle(Engine& e, int i) {
     if (running && std::fabs(throttleCmd - throttle) < 0.004 && std::fabs(rpmRate) < 1500 * e.spec.jitter && L.air > 0 && !(L.misfire && (e.spec.map->byPressure || e.spec.map->idleApart))) {
         const double full = e.ctl.pAmb / (kRAir * e.ctl.Tamb) * e.spec.sweptVol();
         double& learned = e.spec.map->idleApart && nearIdle(throttle) > 0.5 ? airLearnIdle[i] : airLearn[i];
-        learned += 0.12 * (clampv(L.air / (full * airMap(*e.spec.map, e.spec.map->byPressure ? manifold : throttle, e.rpm())), 0.6, 1.6) - learned);
+        learned += 0.12 * (clampv(L.air / (full * airOf(e.spec, e.spec.map->byPressure ? manifold : throttle, e.rpm())), 0.6, 1.6) - learned);
     }
     bestSpark[i] = !L.misfire && L.ca50 != 0 ? spark[i] + L.ca50 - 8.0 : 60.0;
     if (L.knock) knockRetard[i] = std::min(14.0, knockRetard[i] + 1.6);
@@ -296,8 +339,8 @@ void Ecu::step(Engine& e, double dt) {
 
     // --- Cam timing: hydraulic phasers need oil pressure and slew at a finite rate --------------------------
     const double hi = smooth01((load - 0.25) / 0.35);
-    inTarget = lerpv(s.inPhaseMax - 4, interp(map.camRpm, map.inCam, rpm), hi);
-    exTarget = lerpv(s.exPhaseMax - 4, interp(map.camRpm, map.exCam, rpm), hi);
+    inTarget = lerpv(s.inPhaseMax - 4, s.match && s.match->turnsCams() ? interp(s.match->cams.rpm, s.match->cams.in, rpm) : interp(map.camRpm, map.inCam, rpm), hi);
+    exTarget = lerpv(s.exPhaseMax - 4, s.match && s.match->turnsCams() ? interp(s.match->cams.rpm, s.match->cams.ex, rpm) : interp(map.camRpm, map.exCam, rpm), hi);
     if (rpm < 1300) { inTarget = lerpv(s.inPhaseMax, inTarget, hi); exTarget = lerpv(s.exPhaseMax, exTarget, hi); }
     if (u.inPhase > 0) inTarget = u.inPhase;
     if (u.exPhase > 0) exTarget = u.exPhase;

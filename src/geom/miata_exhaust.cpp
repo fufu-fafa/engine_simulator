@@ -230,6 +230,22 @@ void buildMiataExhaust(BuildContext& c) {
     const float hang = mu.y + 0.150f;
     for (int k = -1; k < 2; k += 2) { const Vec3 p = mid.T + Vec3{float(k) * 0.130f, 0.055f, 0.075f}; canHw.append(sweep(bentTube({p, {p.x, hang, p.z}, {p.x, hang, p.z + 0.055f}}, 0.014f), [](float) { return 0.0055f; }, 0, 12).paint(kSteel)); }
     a.part("can hardware", std::move(canHw), gExhaust, cut).fit = Fit::Stock;
+    {   // Racing exhaust: no resonator, and one short round can in the muffler's place, from the same hooks
+        const float x0 = arc(s.race.canStart), len = float(s.race.canLen), R = canRadius(s.race.canVol, s.race.canLen, rp);
+        const Vec3 q0 = path.at(x0), ax = normalize(path.at(x0 + len) - q0), up = normalize(Vec3{0, 1, 0} - ax * ax.y);
+        const Xform w{cross(up, ax), ax, up, q0};
+        Mesh m = canShell(rp, R, len, kStainless), h;
+        for (auto& v : m.v) v.u = v.p.y;
+        m.bind(kFieldGas, c.cells(e.iMufA, 0, len, 0, e.net.pipes[size_t(e.iMufA)].def.length));
+        a.part("racing silencer", m.transformed(w), gExhaust, cut, cThin).fit = Fit::Race;
+        for (float x : {x0, x0 + len}) h.append(bead(rp, 0.0020f), path.frame(x));
+        for (int k = -1; k < 2; k += 2) {
+            const float y = clampf(dot(Vec3{mid.T.x + float(k) * 0.130f, 0, 0} - Vec3{q0.x, 0, 0}, ax), 0.050f, len - 0.050f);
+            const Vec3 p = w.point({0, y, R - 0.0015f});
+            h.append(sweep(bentTube({p, {p.x, hang, p.z}, {p.x, hang, mu.z + 0.130f}}, 0.014f), [](float) { return 0.0055f; }, 0, 12).paint(kSteel));
+        }
+        a.part("racing silencer hangers", std::move(h), gExhaust, cut).fit = Fit::Race;
+    }
 
     // --- Outlet ---
     {

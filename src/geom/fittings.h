@@ -13,6 +13,11 @@ Path beltRun(const std::vector<std::pair<Vec2, float>>& w, float x);      // rou
 Mesh beltMesh(const Path& run, float halfWidth);               // ribbed belt along such a run
 Mesh pulley(float r, float w, bool ribs);                      // axis +Y, centred
 
+// Shell of a straight-through silencer around a pipe of radius r, along +Y from 0 to len: spun ends, two swaged seams
+float canRadius(double volume, double len, float r);           // that leaves so much room around the pipe
+Mesh canShell(float r, float R, float len, Mat mat);
+Mesh canStrap(float R);                                        // band around it with a lug on top (+Z), centred
+
 struct Stand {                                                 // the frame of square tube that the Miata's engine is shown on
     Mesh m;
     float floorY;

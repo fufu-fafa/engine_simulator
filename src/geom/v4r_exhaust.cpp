@@ -1,6 +1,7 @@
 // The Panigale's exhaust: the two front cylinders into one pipe, the two rear ones into another, a catalyst in each, both
-// into a short common pipe and a silencer of two chambers behind the sump, with an outlet on either side. Straight-piped,
-// catalysts and silencer are gone and the common pipe runs on to a single open end on the right.
+// into a short common pipe and a silencer of two chambers behind the sump, with an outlet on either side. With the
+// racing exhaust the common pipe climbs up on the right instead and forks into two silencers under the seat. Straight-piped,
+// catalysts and silencer are gone and it runs on to a single open end on the right.
 #include "fittings.h"
 #include "router.h"
 #include "v4r.h"
@@ -135,7 +136,7 @@ void buildV4rExhaust(BuildContext& c) {
     const Vec3 lift{0, -0.15f, 0};
     const auto part = [&](const char* n, Mesh m, int cap, Fit fit = Fit::Always) -> Part& { Part& p = a.part(n, std::move(m), gExhaust, kClip, cap); p.explode = lift; p.onEngine = true; p.fit = fit; return p; };
     part("exhaust tubes", std::move(tubes), cThin); part("exhaust welds", std::move(beads), -1); part("exhaust flanges", std::move(flanges), cThin); part("exhaust merges", std::move(merges), cThin); part("exhaust studs and sensors", std::move(studs), -1);
-    part("catalyst shells", std::move(cats), cThin, Fit::Stock); part("catalyst bricks", std::move(bricks), cThin, Fit::Stock); part("pipes in place of the catalysts", std::move(plain), cThin, Fit::Straight);
+    part("catalyst shells", std::move(cats), cThin, Fit::Stock); part("catalyst bricks", std::move(bricks), cThin, Fit::Stock); part("pipes in place of the catalysts", std::move(plain), cThin, Fit::Modified);
 
     // --- Silencer: a flat box across the bike, cut in two by a wall. The pipe runs through the first chamber, its end full
     // of holes, to a valve in that wall; two short tubes lead from the first chamber to the second as well ---
@@ -180,6 +181,63 @@ void buildV4rExhaust(BuildContext& c) {
             if (!k) a.openTail = p.len;
         }
         a.part("outlets", std::move(tips), gExhaust, kClip, cThin).fit = Fit::Stock; a.parts.back().explode = lift;
+    }
+    {   // Racing exhaust: up on the right, past where the rear wheel turns, and through two silencers under the seat
+        const float rt = 0.5f * float(s.race.tailDia) + kWall, in = float(s.throughLen), split = 0.060f, len = float(s.race.canLen), R = canRadius(s.race.canVol, s.race.canLen, rt);
+        const Vec3 out = normalize(v3(L.out)), hubF = v3(L.fork);
+        std::vector<RoutedTube> P(1);
+        RoutedTube& q = P[0];
+        // The points come out of a search for the widest bends that stay clear of header, chain and wheel
+        q.p0 = end; q.d0 = back; q.p1 = hubF - out * split; q.d1 = out; q.length = in + float(s.race.linkLen) - split; q.radius = rp;
+        bendAlong(q, 0.080f, {{-0.0193f, -0.1001f, -0.5331f}, {-0.2506f, 0.2039f, -0.4309f}, {-0.0714f, 0.3162f, -0.3529f}}, 0.050f, 48);
+        judge(q);
+        const Path p = spline(q.p, 0.005f);
+        a.raceLink = p.len + split;
+        const double link = e.net.pipes[size_t(e.iTubeA[0])].def.length, share = link / s.race.linkLen;      // of the pipe that these cells belong to
+        Mesh tube = sweep(p, [&](float) { return rp; }, kWall, 44).paint(kTitanium);
+        const auto f0 = c.cells(e.iExh[0], 0, in, s.pipeLen, s.pipeLen + s.throughLen), f1 = c.cells(e.iTubeA[0], in, p.len, 0, (s.race.linkLen - split) * share);
+        tube.bind(kFieldGas, [&](const Vertex& v) { return v.u < in ? f0(v) : f1(v); });
+        for (float x : {0.05f, 0.24f, 0.42f, 0.60f}) tube.append(bead(rp).paint(kTitanium), p.frame(x));
+        const float gap = 1.05f * rt;
+        const Vec3 x{1, 0, 0};
+        Mesh fork = mergeTwo(hubF + x * gap, hubF - x * gap, rt, hubF, -out, rp, split);
+        fork.bind(kFieldGas, c.cells(e.iTubeA[0], 0, split, link, (s.race.linkLen - split) * share));
+        tube.append(fork);
+        Mesh cans, hw;
+        Stand st{{}, float(L.floorY)};                      // holds them up where the seat's subframe would
+        for (int k = 0; k < 2; ++k) {
+            const float side = k == 1 ? 1.0f : -1.0f;
+            const Vec3 t = v3(L.raceTip[k]), a0 = hubF + x * (side * gap);
+            const float bend = 0.105f, rest = dot(t - a0, out) - bend;       // sideways first, then straight through the silencer
+            RoutedTube b; b.p0 = a0; b.d0 = out; b.p1 = t - out * rest; b.d1 = out; b.length = float(s.race.tailLen) - rest; b.radius = rt;
+            bendAlong(b, 0.022f, {a0 + out * 0.040f, (b.p0 + b.p1) * 0.5f, b.p1 - out * 0.040f}, 0.022f, 20);
+            judge(b);
+            std::vector<Vec3> pts = b.p;
+            for (int j = 1; j <= 24; ++j) pts.push_back(b.p1 + out * (rest * float(j) / 24));
+            const Path g = spline(pts, 0.004f);
+            a.raceTail = g.len;
+            const auto& tp = e.net.pipes[size_t(e.iTip[k])];
+            Mesh w = sweep(g, [&](float y) { return rt + 0.0030f * smoothf(g.len - 0.020f, g.len, y); }, kWall, 40).paint(kTitanium);
+            w.bind(kFieldGas, c.cells(e.iTip[k], 0, g.len, 0, tp.def.length));
+            tube.append(w);
+            const int id = k ? e.iMufB : e.iMufA;
+            const float x0 = float(s.race.canStart);
+            const Vec3 up = normalize(cross(x, out));
+            const Xform at{cross(out, up), out, up, g.frame(x0).T};
+            Mesh can = canShell(rt, R, len, kTitanium);
+            for (auto& v : can.v) v.u = v.p.y;
+            can.bind(kFieldGas, c.cells(id, 0, len, 0, e.net.pipes[size_t(id)].def.length));
+            cans.append(can, at);
+            for (float y : {x0, x0 + len}) hw.append(bead(rt, 0.0016f).paint(kTitanium), g.frame(y));
+            hw.append(canStrap(R), Xform{at.X, at.Y, at.Z, at.point({0, 0.55f * len, 0})});
+            const Vec3 lug = at.point({0, 0.55f * len, R + 0.0310f});
+            const float post = side * (std::fabs(lug.x) + R + 0.0350f);
+            st.post(post, lug.z, lug.y + 0.0100f); st.beam({0, lug.y, lug.z}, {post, lug.y, lug.z}, 0.0085f);
+        }
+        a.part("racing silencer stand", std::move(st.m), gStand, 0).fit = Fit::Race;
+        a.part("racing exhaust", std::move(tube), gExhaust, kClip, cThin).fit = Fit::Race; a.parts.back().explode = lift;
+        a.part("racing silencers", std::move(cans), gExhaust, kClip | kCasing, cThin).fit = Fit::Race; a.parts.back().explode = lift;
+        a.part("racing silencer straps", std::move(hw), gExhaust, 0).fit = Fit::Race; a.parts.back().explode = lift;
     }
     {   // The open pipe instead
         std::vector<RoutedTube> P(1);

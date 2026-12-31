@@ -53,24 +53,25 @@ int main() {
     }
 
     // Independent engine runs, executed in parallel
-    double peakP = 0, peakPAt = 0, peakT = 0, peakTAt = 0, openKW = 0, openNm = 0, jump = 0, start = 0, misfires = 0, idle = 0, meanLo = 1e9, meanHi = 0;
+    double peakP = 0, peakPAt = 0, peakT = 0, peakTAt = 0, openKW = 0, openNm = 0, raceKW = 0, raceNm = 0, jump = 0, start = 0, misfires = 0, idle = 0, meanLo = 1e9, meanHi = 0;
     double revT = 0, top = 0, sag = 0, held = 0, t200 = 0, tq = 0, vq = 0, vTop = 0, rpmTop = 0, water = 0, oil = 0, motored = 0, cold = 0, coldLow = 1e9, books = 0, lag = 0, pull = 0, first = 0, second = 0, gearCut[2] = {0, 0};
     double knock = 0;
     int floats = 0, springs = 0; bool lifted = false;
     Result r[3];
     const double pts[3] = {8000, P::torqueRpm, P::powerRpm};
-    parallel(15, 4, [&](size_t k) {
+    parallel(16, 4, [&](size_t k) {
         if (k < 3) { Setup u; u.spec = s; u.settle = 1.0; u.measure = 0.25; r[k] = measure(u, pts[k]);
             if (k == 1) { auto e = running(pts[1], LoadMode::DynoHold); e->ctl.pedal = 1; e->ctl.thermalRate = 25; e->run(1.5); for (int c = 0; c < 4; ++c) knock += e->ecu.knockRetard[c] / 4; }      // 14 to 1 on 98 octane: at the edge, not beyond
-        } else if (k == 3 || k == 4) {     // full-load sweep, as the app runs it; and with the straight pipe
-            EngineSpec q = s; q.straightPipe = k == 4;
+        } else if (k == 3 || k == 4 || k == 15) {     // full-load sweep, as the app runs it; with the straight pipe; with the racing exhaust
+            EngineSpec q = s; q.exhaustFit = k == 3 ? ExhaustFit::Stock : k == 4 ? ExhaustFit::Straight : ExhaustFit::Race;
             auto e = running(k == 3 ? 9500 : 10500, LoadMode::DynoSweep, q);
             e->ctl.sweepFrom = k == 3 ? 9500 : 10500; e->ctl.sweepTo = s.sweepTop(); e->ctl.sweepRate = 1200; e->ctl.pedal = 1; e->comb.cyclic = 0;
             while (!e->sweepDone && e->time < 9) e->step();
             const auto curve = [&](double rpm, bool power) { double w = 0, p = 0; for (const DynoPoint& d : e->dyno) { const double g = std::exp(-sqr((d.rpm - rpm) / 120)); w += g; p += g * double(power ? d.power : d.torque); } return w > 0.5 ? p / w : 0.0; };
-            for (double n = q.straightPipe ? 10800 : 9800; n < s.sweepTop(); n += 50) {
+            for (double n = k == 3 ? 9800 : 10800; n < s.sweepTop(); n += 50) {
                 const double p = curve(n, true), t = curve(n, false);
                 if (k == 4) { openKW = std::max(openKW, p); openNm = std::max(openNm, t); continue; }
+                if (k == 15) { raceKW = std::max(raceKW, p); raceNm = std::max(raceNm, t); continue; }
                 if (p > peakP) { peakP = p; peakPAt = n; } if (t > peakT) { peakT = t; peakTAt = n; }
             }
             if (k == 3) jump = std::fabs(curve(s.hornRpm + 250, false) - curve(s.hornRpm - 250, false));
@@ -151,9 +152,12 @@ int main() {
     check("  at", peakTAt, P::torqueRpm, 900, "rpm");
     check("at the rear wheel (Cycle World: 152.1)", peakP * P::wheelShare, P::wheelKW, 0.05 * P::wheelKW, "kW");
     check("torque steps when the horns are raised by", jump, 0, 4, "N m");
-    std::printf("Without catalysts and silencer (Ducati's racing exhaust: 174 kW, 119 N m); nothing was fitted to this\n");
-    check("peak power", openKW, P::raceKW, 0.09 * P::raceKW, "kW");
-    check("peak torque", openNm, P::raceNm, 0.11 * P::raceNm, "N m");
+    std::printf("With the racing exhaust, against Ducati's figures for its own, which has other headers and an engine map to go with it; nothing was fitted to this\n");
+    check("peak power", raceKW, P::raceKW, 0.06 * P::raceKW, "kW");
+    check("peak torque", raceNm, P::raceNm, 0.09 * P::raceNm, "N m");
+    check("  more power than stock", raceKW - peakP, 7, 6, "kW");
+    check("straight-piped, power against that", openKW, raceKW, 5, "kW");
+    check("  and torque", openNm, raceNm, 6, "N m");
     std::printf("Plausibility against general engine data\n");
     check("volumetric efficiency at 11,500 rpm", r[1].m.ve, 1.13, 0.08);
     check("brake specific fuel consumption at peak power", r[2].m.bsfc, 295, 25, "g/kWh");

@@ -40,6 +40,7 @@ struct Ecu {
     // is the LFA's
     static double airMap(const EcuMap& m, double load, double rpm);
     static double airMap(double open, double rpm) { return airMap(kLfaMap, open, rpm); }
+    static double airOf(const EngineSpec& s, double load, double rpm);       // the map of this engine, matched to its exhaust or not
     double airLearn[kMaxCyl];                   // slow per-cylinder correction of the map
     double airLearnIdle[kMaxCyl];               // the same with the throttles all but closed, where the map has it learned apart
     static double nearIdle(double open) { return clampv((0.020 - open) / 0.010, 0.0, 1.0); }       // which of the two counts, 1 = the latter

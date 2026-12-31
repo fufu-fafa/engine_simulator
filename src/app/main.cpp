@@ -42,7 +42,8 @@ struct Builder {
 };
 
 void adoptLayout(HudState& h, const v10::Engine& e) {
-    h.pipes = e.net.pipes;
+    h.layout[0] = h.pipes = e.net.pipes; h.pipesOf = 0;
+    for (int f = 0; f < 3; ++f) h.layout[f + 1] = geo::matchedPipes(e.spec, e, v10::ExhaustFit(f))->net.pipes;
     for (int i = 0; i < e.spec.cylinders; ++i) { h.exhaust[i] = e.exhaustPath(i); h.iTrumpet[i] = e.iTrumpet[i]; h.iPort[i] = e.iPort[i]; h.iHorn[i] = e.iHorn[i]; }
 }
 
@@ -87,7 +88,9 @@ int main(int argc, char** argv) {
         else if (is("--cold")) cold = true;
         else if (is("--rebuild")) rebuildAt = num();     // test aid: swap in a different engine while running
         else if (is("--solver")) h.sim.solver = int(num());
-        else if (is("--straight")) h.sim.straightPipe = true;
+        else if (is("--race")) h.sim.exhaust = v10::ExhaustFit::Race;
+        else if (is("--straight")) h.sim.exhaust = v10::ExhaustFit::Straight;
+        else if (is("--matched")) h.sim.matched = true;
         else if (is("--no-leveler")) h.sim.leveler = false;
         else if (is("--at")) capAt = num();
         else if (is("--pedal")) capPedal = num();
@@ -221,6 +224,7 @@ int main(int argc, char** argv) {
         if (h.wantRebuild) { h.wantRebuild = false; build.begin(h.edit); }
         if (h.wantCsv) { h.wantCsv = false; saveCsv(h, sim.dyno()); }
         sim.latest(snap);
+        if (const size_t k = snap->spec.match ? 1 + size_t(snap->spec.exhaustFit) : 0; started && k != h.pipesOf) { h.pipes = h.layout[k]; h.pipesOf = k; }
         const float g = 1 - std::exp(-dt * 7.0f);      // glide between views
         cam.at = geo::lerp(cam.at, h.cam.at, g); cam.yaw += (h.cam.yaw - cam.yaw) * g; cam.pitch += (h.cam.pitch - cam.pitch) * g; cam.dist += (h.cam.dist - cam.dist) * g; cam.fov = h.cam.fov;
 

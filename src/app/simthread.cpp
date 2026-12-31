@@ -16,10 +16,9 @@ SimThread::SimThread(const EngineSpec& spec) : ready_(std::make_unique<Snapshot>
 }
 
 void SimThread::create(const EngineSpec& build, bool light) {
-    EngineSpec s = build;
-    s.straightPipe = false;
-    ref_ = Engine(s).net.pipes;
-    s.straightPipe = s0_.straightPipe;
+    sold_ = build.fitted(ExhaustFit::Stock, false);
+    ref_ = Engine(sold_).net.pipes;
+    const EngineSpec s = sold_.fitted(s0_.exhaust, s0_.matched);
     const double rate = light ? 32000.0 : 48000.0;
     eng_ = std::make_unique<Engine>(s, rate);
     ac_ = std::make_unique<Acoustics>(s, rate);
@@ -27,13 +26,12 @@ void SimThread::create(const EngineSpec& build, bool light) {
     phase_ = 0;
 }
 
-// Swaps the solver or the exhaust in mid-run. The new one carries on from the very same state: gas in every pipe,
+// Swaps the solver, the exhaust or headers and map in mid-run. The new one carries on from the very same state: gas in every pipe,
 // cylinders, valves, crank angle, temperatures and the sound still in the air.
-void SimThread::refit(bool light, bool straightPipe) {
+void SimThread::refit(bool light, ExhaustFit exhaust, bool matched) {
     const double rate = light ? 32000.0 : 48000.0;
-    EngineSpec s = eng_->spec;
-    if (straightPipe != s.straightPipe) {
-        s.straightPipe = straightPipe;
+    const EngineSpec s = sold_.fitted(exhaust, matched);
+    if (s.exhaustFit != eng_->spec.exhaustFit || s.match != eng_->spec.match) {
         hush_ = 8;                                      // 40 ms, in which the gas and the leveler settle
         eng_->dyno.clear(); eng_->sweepRpm = 0;         // a power curve belongs to one exhaust: a sweep under way starts again
     }
@@ -106,7 +104,7 @@ void SimThread::block() {
     const bool wantLight = s0_.solver == 2 || (s0_.solver == 0 && (light_ || starved_ > 5));
     { std::lock_guard<std::mutex> l(m_); s = set_; s0_ = s; cmds.swap(todo_); if (duck_ <= 0) for (auto& f : quiet_) cmds.push_back(std::move(f)); if (duck_ <= 0) quiet_.clear(); duckTo_ = quiet_.empty() ? 1 : 0; }
     for (auto& f : cmds) f();
-    if (wantLight != light_ || s.straightPipe != eng_->spec.straightPipe) { if (duck_ > 0) duckTo_ = 0; else { refit(wantLight, s.straightPipe); starved_ = 0; } }
+    if (wantLight != light_ || s.exhaust != eng_->spec.exhaustFit || s.matched != (eng_->spec.match != nullptr)) { if (duck_ > 0) duckTo_ = 0; else { refit(wantLight, s.exhaust, s.matched); starved_ = 0; } }
     if (hush_ > 0) { --hush_; duckTo_ = 0; }
     Engine& e = *eng_;
     s.ctl.ignition = ignition_;
@@ -118,8 +116,8 @@ void SimThread::block() {
     ac_->setListener(s.ear);
     ac_->room = s.room;
     ride_.level = s.leveler;
-    const bool race = e.spec.machine != Machine::Lfa, bike = e.spec.motorcycle();      // hardly silenced as they are
-    ride_.loudest = e.spec.straightPipe ? (bike ? 126 : race ? 122 : 118) : race ? 112 : 97;
+    const bool lfa = e.spec.machine == Machine::Lfa, bike = e.spec.motorcycle();       // the others are hardly silenced as they are
+    ride_.loudest = e.spec.straightPipe() ? (bike ? 126 : lfa ? 118 : 122) : e.spec.raceExhaust() ? (bike ? 120 : lfa ? 111 : 116) : lfa ? 97 : 112;
 
     float pcm[kBlock * 2], mono[kBlock];
     const double ts = s.timeScale, adv = ts * e.rate / 48000.0;       // solver steps per output sample

@@ -63,7 +63,7 @@ class Engine {
 public:
     explicit Engine(const EngineSpec& s, double rate = 48000.0);
     void reset(bool warm);
-    // Carries on from an engine of the same specification that runs at another rate or breathes out through the other exhaust
+    // Carries on from an engine of the same specification that runs at another rate or breathes out through another exhaust
     void adopt(const Engine& o);
     void step();
     void run(double seconds) { for (long n = long(seconds / dt); n > 0; --n) step(); }
@@ -111,9 +111,10 @@ public:
     // element, iDuct[0] the pipe to the throttle and iDuct[1] the neck behind it; iSub is the resonator, iMufA the muffler.
     // The motorcycles have a raised horn iHorn on every trumpet; their iExh[0] is the common pipe behind the two secondaries,
     // and of the silencer's three chambers they have the first two. On the BMW iMufR is a silencer of its own around the tailpipe.
+    // With the racing exhaust iCan are its silencers, one for each outlet, and the Ducati's iTubeA[0] leads up to where its pipe forks
     int iHorn[kMaxCyl];
     int iPort[kMaxCyl], iTrumpet[kMaxCyl], iPrimary[kMaxCyl], iPlenum = -1, iDuct[2] = {-1, -1}, iDirty[2] = {-1, -1}, iClean[2] = {-1, -1}, iSnork[2] = {-1, -1}, iSnork2[2] = {-1, -1};
-    int iSecondary[2] = {-1, -1}, iExh[2] = {-1, -1}, iSub = -1, iMufA = -1, iMufB = -1, iMufR = -1, iTubeA[2] = {-1, -1}, iTubeB[2] = {-1, -1}, iTip[kMaxTips] = {-1, -1, -1};
+    int iSecondary[2] = {-1, -1}, iExh[2] = {-1, -1}, iSub = -1, iMufA = -1, iMufB = -1, iMufR = -1, iTubeA[2] = {-1, -1}, iTubeB[2] = {-1, -1}, iTip[kMaxTips] = {-1, -1, -1}, iCan[2] = {-1, -1};
     int plenumCell[kMaxCyl];
     double catalystAt() const { return std::min(spec.catStart, spec.secondaryLen - spec.catLen - 0.060); }      // the motorcycles', along each secondary
     std::vector<int> exhaustPath(int c) const;     // the pipes that cylinder c's exhaust passes on its way out, tailpipe not included
@@ -135,6 +136,8 @@ private:
     // would shift the tuning.
     double heatRate() const { return ctl.mode == LoadMode::DynoSweep ? std::max(ctl.thermalRate, 25.0) : ctl.thermalRate; }
     int add(const char* name, PipeKind k, int bank, int idx, double L, std::vector<AreaKnot> area, double dx, double g, double T, double f, double heat);
+    int addCan(const char* name, int k);
+    void addTip(int k);
     void build();
     void buildLfa();
     void buildMiata();
@@ -142,6 +145,8 @@ private:
     void coupleLfa();
     void coupleMiata();
     void coupleBike();
+    void brick(int pipe, double from);             // the catalyst in this pipe
+    void wrap(int pipe, int can, double from, double len, double holes, double dia);      // a can full of packing around it
     void gasStep(float h);
     void airLfa(float h);                          // from the open air to the plenum
     void airMiata(float h);
@@ -160,9 +165,11 @@ private:
     EndFlow fIn_[kMaxCyl], fEx_[kMaxCyl];
     struct Coupling { int a, b; float area, loss, len; float m; };
     std::vector<Coupling> perf_, filter_, through_;      // sub muffler holes (or those in the pipe through a packed can), air filters, holes inside the main silencer
+    float packing() const { return float(spec.raceExhaust() ? spec.race.packing : spec.subPacking); }      // how it resists the flow through those holes
     int across(int pipe, double x) const;                // cell of a transverse chamber, x metres right of its middle
     std::vector<int> chambers_;                          // volumes closed at both ends: pipes meet them through their walls
-    std::vector<int> silencers_;                         // pipes and chambers that a straight-piped car does without
+    std::vector<int> silencers_;                         // pipes and chambers that one exhaust or another does without
+    std::vector<int> unused_;                            // of those that are no chambers, the ones this exhaust does without: closed at both ends
     float radTip_[kMaxTips]{}, radSn_[2]{}, radSn2_[2]{}, tankMean_ = 101325.0f;
     double k_[kMass - 1]{}, c_[kMass - 1]{};
     int slowCount_ = 0;

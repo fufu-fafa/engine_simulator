@@ -28,8 +28,9 @@ Things worth trying:
 
 - *Cross-section*, then drag *Speed* down to 1/200 and watch a cylinder fire.
 - *Exhaust* with *Pressure waves* at 1/100: the blue and red bands are real rarefaction and compression waves.
-- *Exhaust: Straight pipe*, in the left panel, cuts out the catalysts and both silencers while the engine runs. Mind the
-  volume.
+- *Exhaust*, in the left panel, swaps the whole system while the engine runs. *Race* fits freer catalysts, or none, and
+  straight-through silencers; *Straight* leaves nothing but open pipe. Mind the volume. *Headers and map to match* adds headers and
+  an engine map made for whichever exhaust is fitted: run a *Sweep* with it and without.
 - *Sweep* runs a full-load dyno pull and draws it against the published figures, with the metal at its steady
   temperature for every speed.
 - *Road*: hold the brake, open the throttle, release the brake for a launch. The *Clutch* slider follows the gearbox; drag
@@ -99,19 +100,53 @@ The launch control was developed with the published 0 to 100 km/h time in view, 
 The table is for metal at working temperature. In the first seconds of a run the pistons are cooler and the engine
 reads about 3 % higher.
 
-### Straight-piped
+### Racing exhaust and straight pipes
 
-With the straight pipes each bank breathes through one open 66 mm pipe. Nothing was fitted to a real car here; this is
-what the gas dynamics make of it, at steady full load:
+The racing exhaust keeps catalysts, but metal ones with a third of the cells. The sub muffler is gone, and in place of the main
+silencer each bank has a can of its own, a pipe full of holes with packing around it. With the straight pipes each bank breathes
+through one open 66 mm pipe. Nobody publishes figures for either on this car, and nothing was fitted: the dimensions are
+estimates, and this is what the gas dynamics make of them, at steady full load:
 
-| | Stock | Straight pipes |
-| --- | --- | --- |
-| Torque at 6,000 rpm | 462 N m | 496 N m |
-| Power at 9,000 rpm | 410 kW | 423 kW |
-| Loudest behind the tailpipes, 2 m away | 100 dB | 132 dB |
+| | Stock | Race | Straight pipes |
+| --- | --- | --- | --- |
+| Torque at 6,000 rpm | 462 N m | 483 N m | 496 N m |
+| Power at 9,000 rpm | 410 kW | 423 kW | 423 kW |
+| Loudest behind the tailpipes, 2 m away | 100 dB | 118 dB | 132 dB |
 
-Around 3,000 and 4,750 rpm there is next to nothing to gain. The engine management keeps its stock cam timing and
-the car its weight.
+At 9,000 rpm the racing exhaust gives all that open pipes do, and at 3,000 and 4,500 rpm it beats them by 16 and 13 N m. The engine
+management keeps its stock cam timing and the car its weight.
+
+### Headers and map to match
+
+An engine is tuned to the exhaust it was sold with. *Headers and map to match* fits others, for each of the three exhausts its own:
+
+- **headers** of other lengths and bores, within what can be laid out around the engine;
+- **cam timing** every 500 rpm, on the two engines whose cams can be turned; on the motorcycles the speeds at which horns or funnels are raised
+  and ShiftCam changes over;
+- **fuel** after the air that then comes in at full load.
+
+`tools/match` searched for them on this simulation, for the most torque at full load: seven tenths of it counts between the speeds of two
+upshifts at the limiter, and a hole anywhere costs more than a gain elsewhere brings. This is what they add to the same engine with the same
+exhaust, on average from low revs to the limiter, and where most:
+
+| | Stock exhaust | Race | Straight pipes |
+| --- | --- | --- | --- |
+| LFA | +0.6 %; 4 % around 4,300 rpm | +2.8 %; 5 to 11 % from 2,400 to 3,500 rpm | +3.3 %; 4 to 8 % from 3,100 to 4,200 rpm |
+| Miata | +1.0 %; 1.9 % at 8,000 rpm | +0.9 %; 2.0 % at 8,000 rpm | +1.0 %; 1.9 % at 8,000 rpm |
+| Panigale | +0.6 %; 3.4 % at 15,900 rpm | +0.3 %; 1.2 % at 15,900 rpm | +0.2 %; 1.9 % at 12,700 rpm |
+| S 1000 RR | +1.8 %; 11 % at 10,000 rpm | +1.1 %; 11 % at 10,000 rpm | +1.5 %; 9 % at 10,000 rpm |
+
+Nowhere do they cost more than 2 %.
+
+The LFA has the most to gain, as both its camshafts can be turned: with a free way out it pays to leave the valves open together for longer.
+At 2,500 rpm the open pipes push back, and there the map does the opposite. The BMW's stock map raises its funnels at 9,500 rpm, where BMW does; here
+that leaves a dip, and the matched ones wait until 10,900 or 12,400. The Miata had a race header and a map of its own to begin with. The Ducati, its
+camshafts fixed and its spark held back by knock, has little left to find: with the racing exhaust 175 instead of 172 kW at 16,400 rpm, and no more
+torque than before, against the 174 kW and 119 N m that Ducati quotes for its own.
+
+Left alone on purpose: the mixture, since this model likes a lean one at full load better than a real engine's pistons would; the rev limits; and
+everything about idling. Headers thinner by more than an eighth were ruled out, as a model in one dimension does not know what bends cost and flatters
+thin pipes. With room for headers of any length and bore, the search found 2 to 3 % more at the very top.
 
 ### The sound
 
@@ -167,8 +202,9 @@ Not known of this car, and assumed: its gearbox and final drive (the NB's six-sp
 weight on its rear axle (48 %) and where VTEC changes over (4,500 rpm). With them, and with no published figure to hold it against:
 0 to 100 km/h in 4.8 s, a quarter mile in 12.9 s, 260 km/h.
 
-Straight-piped, it gains nothing. A three-inch pipe with two silencers that are only packed tubes was never in the way. It is up to
-8 dB louder, 127 dB two metres behind the tailpipe against 119.
+Neither of the other exhausts gains anything. A three-inch pipe with two silencers that are only packed tubes was never in the way.
+KPower's own race system is just that, a resonator and a straight-through muffler, so *Race* goes one step further here: no
+resonator, and one short can. Two metres behind the tailpipe that is up to 122 dB, against 119 as the car is and 127 straight-piped.
 
 There was no recording of this car to compare its sound with. The tests only ask for what any four-cylinder with even
 firing must do.
@@ -193,8 +229,10 @@ The first two rows are not predictions: the ports, the trumpets' and pipes' leng
 fitted to them, for want of published dimensions, and so was the lift (0.3 mm) at which the published valve timing is
 taken to hold. The share that reaches the rear wheel comes from the two dynamometer figures themselves. What was not fitted:
 
-- **The straight pipe**, with catalysts and silencer gone, gives 170 kW and 108 N m. Ducati quotes 174 kW and 119 N m for its
-  racing exhaust, which has its own pipes and its own engine map; this has neither.
+- **The racing exhaust** is laid out like the one Ducati sells, without catalysts and with two silencers under the seat. It gives 170 kW
+  and 112 N m; Ducati quotes 174 kW and 119 N m for its own, which has its own headers and its own engine map. In the noise test
+  at 5,500 rpm it makes 105 dB(A), where Ducati says less than 105.
+- **The straight pipe** gives the same 170 kW, but only 108 N m.
 - **Loudness.** In the noise test done at the gate of race tracks, half a metre from the outlet and at half the revs, it
   makes 107 dB(A). Owners of Panigale V4s report 103 to 107.
 - **The speed at the end of the quarter mile**, which goes by power and drag. The time is better than a rider's, as the
@@ -231,7 +269,7 @@ shorter than before and that the funnels move at 9,500 rpm; MCNews has the cam c
 | Quarter mile, likewise | 10.1 s at 156 mph (251 km/h) | 9.7 s at 251 km/h |
 | 0 to 200 km/h, likewise | 6.55 s | 6.3 s |
 | Noise at 5,500 rpm, half a metre from the outlet, by Bennetts | 93 dB(A) | 96 dB(A) |
-| The same with a racing exhaust that keeps its silencer | 108 dB(A) | 120 dB(A) with no silencer at all |
+| The same with Akrapovic's racing exhaust, by its maker | 108 dB(A) | 111 dB(A) with *Race*, 121 dB(A) with *Straight* |
 
 The first three rows are not predictions. Nobody publishes the lift and duration of the lobes, the ports, or the lengths and bores of
 funnels and exhaust, so they were fitted to them, within what can be laid out under the engine. The lobes had to stay near those of the engine
@@ -241,8 +279,12 @@ fitted:
 - **ShiftCam earns its keep.** At 6,000 rpm the mild lobes give 11 N m more than the sharp ones would, at 13,000 rpm the sharp ones
   19 N m more than the mild ones.
 - **The noise** of the stock exhaust.
-- **The straight pipe** adds nothing at the top: 152 kW and 117 N m. Bennetts found "almost identical" peak power and 3.5 % more torque with a
-  complete Akrapovic system.
+- **The racing exhaust**, four into two into one without catalysts and with one silencer, adds next to nothing at the top and 2 % to the
+  highest torque. Bennetts found "almost identical" peak power and 3.5 % more torque with a complete Akrapovic system. At 8,500 rpm, where
+  alpha Racing puts the largest gains of such a system at 7.7 kW and 9 N m, it is only 2.6 kW and 3 N m here: the header is still the stock one.
+- **Its noise** is 3 dB more than Akrapovic states at 5,500 rpm and 5 dB more at 6,500 rpm. No packing would bring it down further in
+  this simulation, so it was left there.
+- **The straight pipe** adds nothing at the top either: 152 kW and 117 N m.
 - **The speed at the end of the quarter mile**, which goes by power and drag. The time is better than a rider's, as the simulated one lets the clutch in perfectly.
 
 Where it strays: torque at 5,500 rpm is 96 N m where BMW promises 100, and it dips by some 10 N m just after the funnels lift at 9,500 rpm: the
@@ -268,12 +310,13 @@ src/core     physics, no graphics dependency
 src/geom     procedural geometry: signed-distance castings, sweeps, pipe routing
 src/render   OpenGL 4.1 renderer
 src/app      window, panels, simulation thread, audio
-tools        dyno, cam and throttle calibration, parameter fitting, WAV and screenshot rendering; -car miata, v4r or s1000rr for the others
+tools        dyno, cam and throttle calibration, parameter fitting, WAV and screenshot rendering; -car miata, v4r or s1000rr for the others,
+             -race or -straight for the other exhausts, -matched for headers and map to go with them (dyno: -race 1 -matched 1)
 tests        solver, engine, geometry, sound and robustness checks
 ```
 
 A fifth engine would need: a function like `miataK24()` in `src/core/spec.h` with its dimensions; an `EcuMap` in
-`src/core/ecu.cpp`, filled in with `tools/calibrate` (cam timing) and `tools/airmap` (air); a branch in
+`src/core/ecu.cpp`, filled in with `tools/calibrate` (cam timing) and `tools/airmap` (air), and an `ExhaustMatch` for each exhaust from `tools/match`; a branch in
 `Engine::build` if its pipes are laid out differently, and one in `src/core/layout.h` for where things are; the castings and
 pipes in `src/geom`, where crank, pistons, valve gear and chains already follow the spec; and a program of its own in
 `CMakeLists.txt`, three lines like those of `k24sim`. Another motorcycle can share a good deal: the gas network of the two there are, and
@@ -294,7 +337,8 @@ The Miata: [K24-Swapped Mazda Miata on Track!](https://honda-tech.com/articles/k
 through a search engine's summary, as the site turns programs away). KPower's
 [planning guide](https://kpower.industries/pages/build-planning-guide) and
 [installation guide](https://cdn.shopify.com/s/files/1/1109/4350/files/K24A2_Miata_Installation_Guide_-_January_2022_revision-compressed.pdf),
-[its header](https://www.tegiwa.com/products/kpower-kmiata-race-header).
+[its header](https://www.tegiwa.com/products/kpower-kmiata-race-header) and
+[its race exhaust](https://www.tegiwa.com/products/kpower-3in-race-exhaust-system-version-2-mazda-mx-5-na-nb-90-05), the latter as a search engine quotes it.
 [A K24 with stock camshafts in an S2000](https://nasaspeed.news/tech/engine/swapping-a-k24-into-a-honda-s2000/), NASA Speed News.
 [Mazda MX-5 NB](https://en.wikipedia.org/wiki/Mazda_MX-5_(NB)), [its gearbox](https://mossmotors.com/miata-2001). The K24A2:
 [MotoIQ on the cylinder head](https://motoiq.com/extreme-engine-tech-building-the-ultimate-k24-part-1-the-cylinder-head/) and
@@ -317,7 +361,8 @@ The Panigale: [Ducati's brochure for the 2019 V4 R](https://assets.ctfassets.net
 [Cycle World's dynamometer run](https://www.cycleworld.com/how-much-power-does-2019-ducati-panigale-v4-r-make/);
 [MotoStatz's timed runs](https://motostatz.com/ducati-panigale-vr-acceleation-top-speed/); owners on noise tests at
 [Ducati Forum UK](https://www.ducatiforum.co.uk/threads/v4-track-noise.74170/) and
-[ducatiforum.com](https://ducatiforum.com/t/v4-noise-level.31257/). Some of these were read only as a
+[ducatiforum.com](https://ducatiforum.com/t/v4-noise-level.31257/); Ducati's accessories pages on
+[its racing exhaust](https://www.ducati.com/ww/en/accessories/ACC011056) (silencers, noise). Some of these were read only as a
 search engine quotes them.
 
 The S 1000 RR: [BMW's rider's manual, May 2020](https://manuals.bmw-motorrad.com/manuals/BA-Extern/IN/BA-INTERNET-COM/PDF/S_0E21_RM_0520_01.pdf)
@@ -328,7 +373,8 @@ The S 1000 RR: [BMW's rider's manual, May 2020](https://manuals.bmw-motorrad.com
 [MCNews](https://www.mcnews.com.au/2019-bmw-s-1000-rr-review-motorcycle-test/) (ShiftCam) on its launch; [AMCN on ShiftCam](https://amcn.com.au/?p=45635);
 [Cycle World's dynamometer run](https://www.cycleworld.com/how-much-power-does-2020-bmw-s-1000-rr-make);
 [MotoStatz's timed runs](https://motostatz.com/19bmw-s1000rr-acceleration/);
-[Bennetts' tests](https://www.bennetts.co.uk/bikesocial/reviews/bikes/long-term-test-bikes/bmw-long-term-test-bikes/2019-bmw-s1000rr-performance-testing) (noise, open exhaust).
+[Bennetts' tests](https://www.bennetts.co.uk/bikesocial/reviews/bikes/long-term-test-bikes/bmw-long-term-test-bikes/2019-bmw-s1000rr-performance-testing) (noise, open exhaust);
+[alpha Racing on Akrapovic's Evolution Line](https://www.alpharacing.com/en/akrapovic-evolution-line/ak-s-b10e10-aplt-1) (layout, gains, noise).
 Of the engine before it: [rods](https://www.ebay.co.uk/itm/404441456133) as sold for it, its camshafts at [Urge Designs](https://urgedesigns.com/jrrk-camshafts/)
 and [s1000rrforum.com](https://www.s1000rrforum.com/threads/cam-specs-for-s1000rr.8134/), these three only as a search engine quotes them.
 

@@ -20,7 +20,7 @@ void Acoustics::Biquad::highpass(double f, double q, double fs) {
 Acoustics::Acoustics(const EngineSpec& s, double rate) : rate_(rate), buf_(size_t(kCount) * kLen, 0.0f), tankVoice_(float(s.tankVoice)), blockVoice_(float(s.blockVoice)) {
     const Layout L(s);
     out_ = L.out;
-    for (int k = 0; k < kMaxTips; ++k) pos_[kTip0 + k] = L.outlet(k, s.straightPipe);
+    for (int k = 0; k < kMaxTips; ++k) pos_[kTip0 + k] = L.outlet(k, s.exhaustFit);
     pos_[kSnorkR] = L.snorkel[0]; pos_[kSnorkL] = L.snorkel[1];
     pos_[kPlenum] = L.plenum; pos_[kBlock] = L.block;
     pos_[kFanR] = L.radiator[0]; pos_[kFanL] = L.radiator[1];

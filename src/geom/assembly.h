@@ -71,7 +71,10 @@ enum class Anim : uint8_t { Static, Crank, Rod, Piston, Valve, Spring, Finger, H
 
 enum Group : int { gBlock, gHeads, gCovers, gFront, gRotating, gValvetrain, gIntake, gExhaust, gCooling, gOil, gDrive, gStand, gFloor, gGroups };
 
-enum class Fit : uint8_t { Always, Stock, Straight };      // which exhaust a part belongs to; the model carries both
+// Which exhausts a part belongs to; the model carries all of them. A bit for each v10::ExhaustFit behind the headers the engine was
+// sold with, and three more for the same behind headers made to match. Whoever draws an exhaust need not care which headers it hangs on
+enum class Fit : uint8_t { Stock = 1 | 8, Race = 2 | 16, Straight = 4 | 32, Silenced = Stock | Race, Modified = Race | Straight, Always = 63 };
+inline bool fits(Fit f, v10::ExhaustFit e, bool matched) { return int(f) >> (int(e) + (matched ? 3 : 0)) & 1; }
 
 struct Part {
     std::string name;
@@ -97,14 +100,19 @@ struct ChainLoop {
     float sprocket = 0;                     // and so many pass for every turn of the gearbox's output shaft, negative: against the path
 };
 
-struct Assembly {
+// How well one set of headers and the exhausts behind it could be laid out
+struct Routing {
+    std::array<std::vector<Vec3>, kMaxCyl> headers; // routed primary centrelines
+    float headerLen[kMaxCyl]{};             // achieved developed lengths, m
+    float headerGap = 0, headerBend = 0, pipeBend = 0, pipeLen = 0, openTail = 0, secondaryLen = 0, raceTail = 0, raceLink = 0;   // routing quality
+    float bendMargin = 1e9f, selfGap = 1e9f;        // motorcycles: the worst of all its exhaust tubes, see router.h
+};
+
+struct Assembly : Routing {                 // of the headers the engine was sold with
+    Routing matched[3];                     // of those made for each exhaust
     std::vector<Mesh> meshes;
     std::vector<Part> parts;
     std::vector<ChainLoop> chains;          // timing chains, one per bank; and on the motorcycles the one to the rear wheel
-    std::array<std::vector<Vec3>, kMaxCyl> headers; // routed primary centrelines
-    float headerLen[kMaxCyl]{};             // achieved developed lengths, m
-    float headerGap = 0, headerBend = 0, pipeBend = 0, pipeLen = 0, openTail = 0, secondaryLen = 0;   // routing quality
-    float bendMargin = 1e9f, selfGap = 1e9f;        // motorcycles: the worst of all its exhaust tubes, see router.h
     int add(Mesh m) { meshes.push_back(std::move(m)); return int(meshes.size()) - 1; }
     Part& part(const char* name, Mesh m, int group, uint32_t flags = 0, int cap = -1) {
         Part p; p.name = name; p.mesh = add(std::move(m)); p.group = group; p.flags = flags; p.cap = cap; parts.push_back(p); return parts.back();
@@ -145,6 +153,10 @@ void buildS1000rrBlock(BuildContext& c);
 void buildS1000rrExhaust(BuildContext& c);
 void buildS1000rrSystems(BuildContext& c);
 void floorPart(BuildContext& c);                  // what everything stands on
+
+// The engine s with the headers made for exhaust f. It serves as a map of its pipes only: they have their own lengths, but the cells
+// of those of ref, an engine s as it was sold, so that one picture of the gas fits every set of headers
+std::unique_ptr<v10::Engine> matchedPipes(const EngineSpec& s, const v10::Engine& ref, v10::ExhaustFit f);
 
 // Generates the whole machine. progress receives 0..1 and a short description of the current step.
 Assembly buildAssembly(const EngineSpec& s, const v10::Engine& e, const std::function<void(float, const char*)>& progress = nullptr);

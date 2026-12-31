@@ -17,12 +17,12 @@ struct Case {
 static std::string need(bool ok, const char* what, double v) { char b[120]; std::snprintf(b, sizeof b, "%s (got %.3g)", what, v); return ok ? "" : b; }
 
 int main(int argc, char** argv) {          // lfa, miata, v4r or s1000rr: only that machine
-    const std::string only = argc > 1 ? argv[1] : "";
+    const std::string only = argc > 1 ? argv[1] : "", part = argc > 2 ? argv[2] : "";      // and "cases" or "swaps": only that half
     const auto t0 = std::chrono::steady_clock::now();
     auto at = [](Engine& e, double rpm, LoadMode m) { e.ctl.ignition = true; e.ctl.mode = m; e.ctl.dynoRpm = rpm; for (double& o : e.om) o = rpm * kRpm; };
     EngineSpec big; big.bore = 0.094; big.stroke = 0.092; big.borePitch = 0.103; big.compression = 15; big.primaryLen = 0.56; big.trumpetLen = 0.09;
     EngineSpec small; small.bore = 0.078; small.stroke = 0.060; small.compression = 8; small.primaryLen = 0.80; small.trumpetLen = 0.26; small.bankAngle = 60; small.intake.duration = 320; small.exhaust.duration = 310;
-    EngineSpec open; open.straightPipe = true;
+    EngineSpec open; open.exhaustFit = ExhaustFit::Straight;
     std::vector<Case> cs = {
         {"80 octane at full load knocks and is retarded", [&](Engine& e) { at(e, 3000, LoadMode::DynoHold); e.ctl.pedal = 1; e.spec.fuelRON = 80; }, nullptr, 3.0, [](Engine& e, double, int k, int) { double r = 0; for (double v : e.ecu.knockRetard) r += v / e.spec.cylinders; return need(k > 20 && r > 2, "expected knock and several degrees of retard", r); }},
         {"100 octane at the same point does not", [&](Engine& e) { at(e, 3000, LoadMode::DynoHold); e.ctl.pedal = 1; }, nullptr, 2.0, [](Engine&, double, int k, int) { return need(k < 25, "too much knock", k); }},
@@ -74,7 +74,7 @@ int main(int argc, char** argv) {          // lfa, miata, v4r or s1000rr: only t
     };
     // The Miata. Where the verdict does not depend on the engine it goes through the very same case
     const EngineSpec k24 = miataK24();
-    EngineSpec k24open = k24, k24big = k24, k24small = k24; k24open.straightPipe = true;
+    EngineSpec k24open = k24, k24big = k24, k24small = k24; k24open.exhaustFit = ExhaustFit::Straight;
     k24big.bore = 0.090; k24big.stroke = 0.106; k24big.compression = 15; k24big.primaryLen = 0.42; k24big.secondaryLen = 0.345; k24big.trumpetLen = 0.20; k24big.plenumVol = 0.0016; k24big.vtecRpm = 4000;
     k24small.bore = 0.084; k24small.stroke = 0.080; k24small.compression = 8; k24small.primaryLen = 0.52; k24small.secondaryLen = 0.48; k24small.trumpetLen = 0.33; k24small.plenumVol = 0.0050; k24small.vtecRpm = 7500; k24small.intake.duration = 350; k24small.exhaust.duration = 355;
     const auto roll = [](Engine& e, int gear, double rpm) { e.ctl.autoShift = false; e.car.gear = e.car.target = gear; e.car.clutch = 1; e.car.wheel = rpm * kRpm / e.car.ratio(e.spec); e.car.v = e.car.wheel * e.spec.tyreRadius; };
@@ -109,7 +109,7 @@ int main(int argc, char** argv) {          // lfa, miata, v4r or s1000rr: only t
     cs.insert(cs.end(), miata.begin(), miata.end());
     // The Panigale: more than twice the speed, hardly any flywheel, and no way for a valve to float
     const EngineSpec v4 = panigaleV4R();
-    EngineSpec v4open = v4, v4big = v4, v4small = v4; v4open.straightPipe = true;
+    EngineSpec v4open = v4, v4big = v4, v4small = v4; v4open.exhaustFit = ExhaustFit::Straight;
     v4big.stroke = 0.0535; v4big.primaryLen = 0.425; v4big.compression = 15; v4small.bore = 0.077; v4small.stroke = 0.044; v4small.compression = 10; v4small.primaryLen = 0.49; v4small.intake.duration = 320; v4small.exhaust.duration = 330;
     const auto ride = [](Engine& e, int gear, double rpm) { e.ctl.autoShift = false; e.car.gear = e.car.target = gear; e.car.clutch = 1; e.car.wheel = rpm * kRpm / e.car.ratio(e.spec); e.car.v = e.car.wheel * e.spec.tyreRadius; };
     const auto idles = [](const Engine& e) { return std::fabs(e.ecu.speed(e) - e.ecu.idleTarget) < 350; };
@@ -146,7 +146,7 @@ int main(int argc, char** argv) {          // lfa, miata, v4r or s1000rr: only t
     cs.insert(cs.end(), bike.begin(), bike.end());
     // The BMW: as light on its feet as the Ducati, but with valve springs, and with lobes that change at 9,000 rpm
     const EngineSpec rr = bmwS1000RR();
-    EngineSpec rropen = rr, rrbig = rr, rrsmall = rr; rropen.straightPipe = true;
+    EngineSpec rropen = rr, rrbig = rr, rrsmall = rr; rropen.exhaustFit = ExhaustFit::Straight;
     rrbig.stroke = 0.0540; rrbig.compression = 15; rrbig.primaryLen = 0.43; rrsmall.bore = 0.077; rrsmall.stroke = 0.044; rrsmall.compression = 10; rrsmall.primaryLen = 0.47; rrsmall.intake.duration = 320; rrsmall.exhaust.duration = 310;
     const std::vector<Case> bmw = {
         {"S 1000 RR, 80 octane at full load knocks and is retarded", [&](Engine& e) { at(e, 6000, LoadMode::DynoHold); e.ctl.pedal = 1; e.spec.fuelRON = 80; }, nullptr, 2.0, [](Engine& e, double, int k, int) { double r = 0; for (double v : e.ecu.knockRetard) r += v / e.spec.cylinders; return need(k > 8 && r > 2, "expected knock and several degrees of retard", r); }, rr},
@@ -190,7 +190,21 @@ int main(int argc, char** argv) {          // lfa, miata, v4r or s1000rr: only t
     cs.insert(cs.end(), bmw.begin(), bmw.end());
     const auto named = [](const EngineSpec& s) { return std::string(s.machine == Machine::Miata ? "miata" : s.machine == Machine::V4r ? "v4r" : s.machine == Machine::S1000rr ? "s1000rr" : "lfa"); };
     const auto skip = [&](const EngineSpec& s) { return !only.empty() && only != named(s); };
-    std::erase_if(cs, [&](const Case& c) { return skip(c.spec); });
+    for (size_t k = 0, n = cs.size(); k < n; ++k)        // whatever the straight pipes have to stand, the others have to as well, and all three with headers and map to match
+        if (cs[k].spec.straightPipe())
+            for (int f = 0; f < 6; ++f) {
+                const ExhaustFit fit = ExhaustFit(f % 3); const bool matched = f > 2;
+                if (!matched && fit != ExhaustFit::Race) continue;       // the straight pipe itself, and the engine as sold, which has cases of its own
+                Case c = cs[k]; c.spec = c.spec.fitted(fit, matched);
+                const size_t at = c.name.find("straight pipe");
+                c.name.replace(at, c.name.compare(at, 14, "straight pipes") ? 13 : 14, std::string(fit == ExhaustFit::Stock ? "stock exhaust" : fit == ExhaustFit::Race ? "racing exhaust" : "straight pipe") + (matched ? " and all to match" : ""));
+                if (const size_t s = c.name.find(": stronger than stock"); s != std::string::npos) {
+                    c.name.erase(s);           // which the stock exhaust cannot be: the LFA makes some 466 N m there as it was sold
+                    if (fit == ExhaustFit::Stock) c.verdict = [](Engine& e, double, int, int) { return need(e.metrics.torque > 450 && e.metrics.torque < 485, "torque out of range", e.metrics.torque); };
+                }
+                cs.push_back(std::move(c));
+            }
+    std::erase_if(cs, [&](const Case& c) { return skip(c.spec) || part == "swaps"; });
     std::vector<std::string> out(cs.size());
     std::atomic<int> fails{0};
     parallel(cs.size(), 4, [&](size_t k) {
@@ -237,26 +251,43 @@ int main(int argc, char** argv) {          // lfa, miata, v4r or s1000rr: only t
         if (!ok) ++fails;
         std::printf("  %s %ssolver swapped at %.0f rpm, %s: gas %+.3f %%, torque %+.1f %%, %d valves loose, %d misfires, %.0f ms %s\n", ok ? "PASS" : "FAIL", k < 2 ? "" : k < 4 ? "Miata, " : k < 6 ? "V4 R, " : "S 1000 RR, ", rpm, up ? "light to full" : "full to light", 100 * (m1 / m0 - 1), 100 * (after / before - 1), floats, mis, ms, bad.c_str());
     }
-    for (int k = 0; k < 16; ++k) {         // nor may a change of exhaust upset the engine
-        const bool straight = k % 2 == 0, fast = k % 4 < 2, lfa = k < 4, duc = k > 7 && k < 12, bavarian = k > 11; const double rpm = duc || bavarian ? fast ? bavarian ? 13000 : 14000 : 5000 : fast ? lfa ? 8000 : 7500 : 2500, pedal = fast ? 1 : 0.3;
-        EngineSpec from = duc ? v4 : bavarian ? rr : lfa ? EngineSpec{} : k24, to = from; from.straightPipe = !straight; to.straightPipe = straight;
-        if (skip(from)) continue;
-        auto a = std::make_unique<Engine>(from);
-        at(*a, rpm, LoadMode::DynoHold); a->ctl.pedal = pedal; a->run(1.0);
-        auto b = std::make_unique<Engine>(to);
+    // Nor may a change of exhaust upset the engine: from each to each of the others, flat out and strolling
+    struct Swap { EngineSpec from, to; double rpm, pedal; std::string said; };
+    std::vector<Swap> swaps;
+    for (const EngineSpec& car : {EngineSpec{}, k24, v4, rr}) {
+        if (skip(car) || part == "cases") continue;
+        const double fast = car.machine == Machine::Lfa ? 8000 : car.machine == Machine::Miata ? 7500 : car.machine == Machine::V4r ? 14000 : 13000;
+        // 0 to 2 with the headers it was sold with, 3 to 5 with those to match: every change of exhaust, and every change of headers
+        for (int a = 0; a < 6; ++a) for (int b = 0; b < 6; ++b) if (a != b && (a / 3 == b / 3 ? a < 3 || (a + 1) % 3 == b % 3 : a % 3 == b % 3)) for (bool flat : {true, false}) {
+            Swap w{car, car, flat ? fast : car.motorcycle() ? 5000.0 : 2500.0, flat ? 1.0 : 0.3, {}};
+            w.from = car.fitted(ExhaustFit(a % 3), a > 2); w.to = car.fitted(ExhaustFit(b % 3), b > 2);
+            swaps.push_back(w);
+        }
+    }
+    parallel(swaps.size(), 4, [&](size_t k) {
+        Swap& w = swaps[k];
+        auto a = std::make_unique<Engine>(w.from);
+        at(*a, w.rpm, LoadMode::DynoHold); a->ctl.pedal = w.pedal; a->run(1.0);
+        auto b = std::make_unique<Engine>(w.to);
         b->adopt(*a);
         std::string bad; int floats = 0, mis = 0; double top = 0;
         for (int j = 0; j < 24000 && bad.empty(); ++j) {
             b->step();
             if (j % 16 == 0) bad = audit(*b);
             for (const auto& q : b->cylinders()) { floats += q.inV.floating || q.exV.floating; mis += q.last.misfire; }
-            top = std::max(top, std::fabs(b->rpm() / rpm - 1));
+            top = std::max(top, std::fabs(b->rpm() / w.rpm - 1));
         }
-        const bool flows = duc ? b->src.tipU[0] != 0 && (b->src.tipU[1] != 0) != straight : straight || !lfa ? b->src.tipQ[2] == 0 && b->src.tipU[0] != 0 : b->src.tipU[2] != 0;
-        const bool ok = bad.empty() && !floats && !mis && top < 0.08 && flows && b->spec.straightPipe == straight;
+        bool flows = true;                 // out of the outlets that it has now, and no others
+        for (int q = 0; q < kMaxTips; ++q) flows &= (b->src.tipQ[q] != 0) == (q < w.to.outlets());
+        const bool ok = bad.empty() && !floats && !mis && top < 0.08 && flows && b->spec.exhaustFit == w.to.exhaustFit && b->spec.match == w.to.match && b->spec.primaryLen == w.to.primaryLen;
         if (!ok) ++fails;
-        std::printf("  %s %sexhaust changed at %.0f rpm, %s: speed strays %.1f %%, %d valves loose, %d misfires %s\n", ok ? "PASS" : "FAIL", lfa ? "" : duc ? "V4 R, " : bavarian ? "S 1000 RR, " : "Miata, ", rpm, straight ? "stock to straight" : "straight to stock", 100 * top, floats, mis, bad.c_str());
-    }
+        static const char* name[3] = {"stock", "race", "straight"};
+        const auto all = [&](const EngineSpec& s) { return std::string(name[int(s.exhaustFit)]) + (s.match ? " matched" : ""); };
+        char s[400];
+        std::snprintf(s, sizeof s, "  %s %s, exhaust changed at %.0f rpm, %s to %s: speed strays %.1f %%, %d valves loose, %d misfires%s %s\n", ok ? "PASS" : "FAIL", w.to.name, w.rpm, all(w.from).c_str(), all(w.to).c_str(), 100 * top, floats, mis, flows ? "" : ", wrong outlets", bad.c_str());
+        w.said = s;
+    });
+    for (const Swap& w : swaps) std::fputs(w.said.c_str(), stdout);
     std::printf(fails ? "\n%d FAILED" : "\nAll extreme cases passed", int(fails));
     std::printf("  (%.1f s)\n", std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
     return fails ? 1 : 0;

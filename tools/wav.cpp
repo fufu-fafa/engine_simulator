@@ -13,15 +13,19 @@ int main(int argc, char** argv) {
     P3 pos{-4.6, 0.9, 1.6};
     double hold = 8000;
     EngineSpec spec;
-    bool front = false;
+    bool front = false, matched = false;
+    ExhaustFit fit = ExhaustFit::Stock;
     for (int i = 1; i < argc; ++i) {
         if (!std::strcmp(argv[i], "-o") && i + 1 < argc) path = argv[++i];
         else if (!std::strcmp(argv[i], "-s") && i + 1 < argc) script = argv[++i];
         else if (!std::strcmp(argv[i], "-front")) front = true;
-        else if (!std::strcmp(argv[i], "-car") && i + 1 < argc) { const bool open = spec.straightPipe; spec = bench::carNamed(argv[++i]); spec.straightPipe = open; }
-        else if (!std::strcmp(argv[i], "-straight")) spec.straightPipe = true;
+        else if (!std::strcmp(argv[i], "-car") && i + 1 < argc) spec = bench::carNamed(argv[++i]);
+        else if (!std::strcmp(argv[i], "-race")) fit = ExhaustFit::Race;
+        else if (!std::strcmp(argv[i], "-straight")) fit = ExhaustFit::Straight;
+        else if (!std::strcmp(argv[i], "-matched")) matched = true;
         else if (!std::strcmp(argv[i], "-rpm") && i + 1 < argc) hold = atof(argv[++i]);
     }
+    spec = spec.fitted(fit, matched);
     // All are heard from the same places: behind the outlets and to the right, or in front of the engine
     if (front) pos = {2.6, 1.2, 0.8};
     if (spec.machine == Machine::Miata) pos = front ? P3{2.6, 1.2, 0.8} : P3{-4.5, 0.9, 1.6};

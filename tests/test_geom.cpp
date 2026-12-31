@@ -98,15 +98,39 @@ int main(int argc, char** argv) {          // lfa, miata, v4r or s1000rr: only t
             const auto a0 = std::chrono::steady_clock::now();
             const Assembly a = buildAssembly(sp, *e);
             const double sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - a0).count();
-            float lo = 1e9f, hi = 0;
-            for (int i = 0; i < sp.cylinders; ++i) { lo = std::min(lo, a.headerLen[i]); hi = std::max(hi, a.headerLen[i]); }
-            req(miata || bike ? "spread between the four primaries" : "spread between the ten primaries", hi - lo < 0.004f, (hi - lo) * 1e3, "mm");
-            req("mean developed length against the solver", std::fabs(0.5f * (lo + hi) - float(sp.primaryLen)) < 0.004f, 0.5 * (lo + hi) * 1e3, "mm");
-            if (miata || bike) req(bike ? "length of either secondary against the solver" : "mean length of the secondaries against the solver", std::fabs(a.secondaryLen - float(sp.secondaryLen)) < 0.004f, a.secondaryLen * 1e3, "mm");
-            req("clearance between tubes", a.headerGap > (bike ? 0.0f : -0.004f), a.headerGap * 1e3, "mm");
-            req("exhaust pipe length against the solver", std::fabs(a.pipeLen - float(sp.pipeLen)) < 0.004f, a.pipeLen * 1e3, "mm");
-            const double tail = miata ? sp.tipLen : sp.throughLen + sp.openTailLen;
-            req(miata ? "tailpipe against the solver" : "straight pipe's tail against the solver", std::fabs(a.openTail - float(tail)) < 0.004f, a.openTail * 1e3, "mm");
+            for (int set = 0; set < 4; ++set) {         // the headers it was sold with, then those made to match each exhaust
+                static const char* const whose[4] = {"", "Headers for the stock exhaust", "Headers for the racing exhaust", "Headers for straight pipes"};
+                const v10::EngineSpec q = set ? sp.fitted(v10::ExhaustFit(set - 1), true) : sp;
+                const Routing& r = set ? a.matched[set - 1] : a;
+                if (set) std::printf(" %s, %.0f x %.1f mm\n", whose[set], q.primaryLen * 1e3, q.primaryDia * 1e3);
+                float lo = 1e9f, hi = 0;
+                for (int i = 0; i < q.cylinders; ++i) { lo = std::min(lo, r.headerLen[i]); hi = std::max(hi, r.headerLen[i]); }
+                req(miata || bike ? "spread between the four primaries" : "spread between the ten primaries", hi - lo < 0.004f, (hi - lo) * 1e3, "mm");
+                req("mean developed length against the solver", std::fabs(0.5f * (lo + hi) - float(q.primaryLen)) < 0.004f, 0.5 * (lo + hi) * 1e3, "mm");
+                if (miata || bike) req(bike ? "length of either secondary against the solver" : "mean length of the secondaries against the solver", std::fabs(r.secondaryLen - float(q.secondaryLen)) < 0.004f, r.secondaryLen * 1e3, "mm");
+                req("clearance between tubes", r.headerGap > (bike ? 0.0f : -0.004f), r.headerGap * 1e3, "mm");
+                req("exhaust pipe length against the solver", std::fabs(r.pipeLen - float(q.pipeLen)) < 0.004f, r.pipeLen * 1e3, "mm");
+                const double tail = miata ? q.tipLen : q.throughLen + q.openTailLen;
+                req(miata ? "tailpipe against the solver" : "straight pipe's tail against the solver", std::fabs(r.openTail - float(tail)) < 0.004f, r.openTail * 1e3, "mm");
+                if (!miata) req("racing exhaust, last pipe against the solver", std::fabs(r.raceTail - float(q.race.tailLen + (q.race.linkLen > 0 ? 0 : q.throughLen))) < 0.004f, r.raceTail * 1e3, "mm");
+                if (q.race.linkLen > 0) req("  and the pipe up to its fork", std::fabs(r.raceLink - float(q.throughLen + q.race.linkLen)) < 0.004f, r.raceLink * 1e3, "mm");
+                if (bike) { req("exhaust tubes: tightest bend, in tube radii", r.bendMargin > 1.15f, r.bendMargin, ""); req("  and least room between stretches of one tube", r.selfGap > 0, r.selfGap * 1e3, "mm"); }
+            }
+            {   // Every exhaust is complete: each has parts of its own, and where its gas comes out there is the end of a pipe
+                const v10::Layout lay(sp);
+                for (bool matched : {false, true}) for (v10::ExhaustFit f : {v10::ExhaustFit::Stock, v10::ExhaustFit::Race, v10::ExhaustFit::Straight}) {
+                    static const char* name[3] = {"outlets of the stock exhaust, from its pipes", "outlets of the racing exhaust, from its pipes", "outlets of the straight pipes, from them"};
+                    const v10::EngineSpec q = sp.fitted(f, matched);
+                    float off = 0; int own = 0;
+                    for (const Part& p : a.parts) own += p.fit != Fit::Always && fits(p.fit, f, matched);
+                    for (int k = 0; k < q.outlets(); ++k) {       // the rim, half a pipe away from its middle all round
+                        const Vec3 at = v3(lay.outlet(k, f)); Vec3 mean; float n = 0;
+                        for (const Part& p : a.parts) if (p.group == gExhaust && !p.hidden && fits(p.fit, f, matched)) for (const Vertex& v : a.meshes[size_t(p.mesh)].v) if (const Vec3 w = p.rest.point(v.p); length(w - at) < 0.055f && std::fabs(dot(w - at, normalize(v3(lay.out)))) < 0.006f) { mean += w; n += 1; }
+                        off = std::max(off, n > 20 ? length(mean / n - at) : 1.0f);
+                    }
+                    req(name[int(f)], own > 0 && off < 0.008f, off * 1e3, "mm");
+                }
+            }
             size_t nan = 0, empty = 0;
             for (const Mesh& q : a.meshes) { empty += q.i.empty(); for (const Vertex& v : q.v) nan += !(std::fabs(v.p.x) < 50 && std::fabs(v.p.y) < 50 && std::fabs(v.p.z) < 50); }
             req("parts generated", a.parts.size() > (miata || bike ? 80 : 100) && !empty, double(a.parts.size()), "");
@@ -133,7 +157,6 @@ int main(int argc, char** argv) {          // lfa, miata, v4r or s1000rr: only t
             long worst = 0; const char* who = "";
             for (size_t k = 0; k < a.parts.size(); ++k) if (a.parts[k].group != gFloor && open[k] > worst) { worst = open[k]; who = a.parts[k].name.c_str(); }
             req("open edges in the worst part (8 or fewer)", worst <= 8, double(worst), who);
-            if (bike) { req("exhaust tubes: tightest bend, in tube radii", a.bendMargin > 1.15f, a.bendMargin, ""); req("  and least room between stretches of one tube", a.selfGap > 0, a.selfGap * 1e3, "mm"); }
             if (bike && !bmw) { float gap, far; padGap(sp, gap, far); req("closing rockers clear their lobes by at least", gap > 0.05f, gap, "mm"); req("  and stay in touch with them, never further than", far < 0.20f, far, "mm"); }
             std::printf("  built in %.1f s, %.2f M triangles\n", sec, double(a.tris()) * 1e-6);
         }

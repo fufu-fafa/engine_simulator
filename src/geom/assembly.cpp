@@ -100,6 +100,17 @@ void floorPart(BuildContext& c) {
     c.a.part("floor", std::move(f), gFloor, gfx::kNoShadow);
 }
 
+std::unique_ptr<v10::Engine> matchedPipes(const EngineSpec& s, const v10::Engine& ref, v10::ExhaustFit f) {
+    EngineSpec m = s.fitted(f, true);
+    m.exhaustFit = ref.spec.exhaustFit;
+    auto e = std::make_unique<v10::Engine>(m);
+    for (size_t k = 0; k < e->net.pipes.size(); ++k) {
+        v10::Pipe& q = e->net.pipes[k];
+        q.o = ref.net.pipes[k].o; q.n = ref.net.pipes[k].n; q.dx = float(q.def.length / q.n);
+    }
+    return e;
+}
+
 Assembly buildAssembly(const EngineSpec& s, const v10::Engine& e, const std::function<void(float, const char*)>& progress) {
     // The part families do not depend on each other, so each is generated on its own thread and merged in order.
     struct Family { void (*build)(BuildContext&); const char* text; float share; };
@@ -113,8 +124,8 @@ Assembly buildAssembly(const EngineSpec& s, const v10::Engine& e, const std::fun
                                      {buildS1000rrExhaust, "Bending the header", 0.14f}, {buildS1000rrSystems, "Fitting gearbox, radiators and chain", 0.12f}};
     static_assert(std::size(lfa) == std::size(miata) && std::size(lfa) == std::size(v4r) && std::size(lfa) == std::size(s1000rr));
     const Family* fam = s.machine == Machine::Miata ? miata : s.machine == Machine::V4r ? v4r : s.machine == Machine::S1000rr ? s1000rr : lfa;
-    constexpr size_t kN = std::size(lfa);
-    std::array<Assembly, kN> part;
+    constexpr size_t kN = std::size(lfa), kExhaust = 3;
+    std::array<Assembly, kN + 3> part;       // the last three: the exhaust once more, behind headers that match each kind of it
     std::mutex m;
     float done = 0.02f;
     bool finished[kN]{};
@@ -132,13 +143,31 @@ Assembly buildAssembly(const EngineSpec& s, const v10::Engine& e, const std::fun
             while (next + 1 < kN && finished[next]) ++next;
             if (progress) progress(done, fam[next].text);
         });
+    for (int f = 0; f < 3; ++f)
+        pool.emplace_back([&, f] {
+            const v10::ExhaustFit fit = v10::ExhaustFit(f);
+            const EngineSpec m = s.fitted(fit, true);
+            const auto pipes = matchedPipes(s, e, fit);
+            Assembly &all = part[kN + size_t(f)], own;
+            BuildContext c{m, *pipes, Datums(m), v10::Layout(m), all};
+            fam[kExhaust].build(c);
+            static_cast<Routing&>(own) = all;
+            for (Part& p : all.parts) if (fits(p.fit, fit, true)) {          // of all the exhausts it drew, only this one hangs on these headers
+                Mesh q = std::move(all.meshes[size_t(p.mesh)]);
+                if (q.tris() < 60000) optimize(q);
+                p.mesh = own.add(std::move(q)); p.fit = Fit(8 << f); own.parts.push_back(std::move(p));
+            }
+            all = std::move(own);
+        });
     for (auto& t : pool) t.join();
-    Assembly a = std::move(part[3]);                      // carries the routing results
+    for (Part& p : part[kExhaust].parts) p.fit = Fit(int(p.fit) & 7);
+    Assembly a = std::move(part[kExhaust]);               // carries the routing results
+    for (int f = 0; f < 3; ++f) a.matched[f] = part[kN + size_t(f)];
     std::vector<Part> parts;
     std::vector<Mesh> meshes;
     std::vector<ChainLoop> chains;
-    for (size_t k = 0; k < kN; ++k) {
-        Assembly& q = k == 3 ? a : part[k];
+    for (size_t k = 0; k < part.size(); ++k) {
+        Assembly& q = k == kExhaust ? a : part[k];
         const int base = int(meshes.size());
         for (Mesh& w : q.meshes) meshes.push_back(std::move(w));
         for (Part& w : q.parts) { w.mesh += base; if (w.anim == Anim::Chain) w.idx += int(chains.size()); parts.push_back(std::move(w)); }

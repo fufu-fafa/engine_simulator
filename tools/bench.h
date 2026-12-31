@@ -29,7 +29,8 @@ struct Setup {
     double pedal = 1.0, inP = 0, exP = 0, settle = 1.2, measure = 0.3, rate = 48000;
     // Consumes "-name value" pairs that match a model or spec field.
     bool option(const std::string& k, double v) {
-        if (k == "-straight") { spec.straightPipe = v != 0; return true; }
+        if (k == "-race" || k == "-straight") { spec = spec.fitted(v == 0 ? ExhaustFit::Stock : k == "-race" ? ExhaustFit::Race : ExhaustFit::Straight, spec.match != nullptr); return true; }
+        if (k == "-matched") { if (v != 0) spec = spec.fitted(spec.exhaustFit, true); return true; }       // headers and map made for that exhaust
         const std::map<std::string, double*> m = {
             {"-turb", &cm.turb}, {"-dev", &cm.develop}, {"-scale", &cm.scale}, {"-wos", &cm.woschni},
             {"-Lt", &spec.trumpetLen}, {"-Lport", &spec.portLen}, {"-Dt", &spec.throttleDia}, {"-Dport", &spec.portDia}, {"-Dtr", &spec.trumpetDia},

@@ -491,6 +491,27 @@ void GasNet::connectMerge(const PipeEnd* in, int n, const PipeEnd& out) {
     q.r = rm_[c]; q.u = um_[c]; q.p = pm_[c]; q.y1 = y1m_[c]; q.y2 = y2m_[c];
 }
 
+// The mirror image of connectMerge: one pipe forks into several
+void GasNet::connectSplit(const PipeEnd& in, const PipeEnd* out, int n) {
+    const int i = in.cell, f = in.face;
+    float m = 0, mp = 0, me = 0, m1 = 0, m2 = 0, As = 0;
+    for (int k = 0; k < n; ++k) {
+        const PipeEnd& e = out[k];
+        const int c = e.cell;
+        const Flux x = hllc(rp_[i], up_[i], pp_[i], y1p_[i], y2p_[i], gi[i], this->c[i], rm_[c], um_[c], pm_[c], y1m_[c], y2m_[c], gi[c], this->c[c]);
+        fM_[e.face] = x.m; fP_[e.face] = x.p; fE_[e.face] = x.e; f1_[e.face] = x.y1; f2_[e.face] = x.y2;
+        Ghost& q = ghosts_[e.slot];
+        q.r = rp_[i]; q.u = up_[i]; q.p = pp_[i]; q.y1 = y1p_[i]; q.y2 = y2p_[i];
+        m += x.m * e.A; mp += x.p * e.A; me += x.e * e.A; m1 += x.y1 * e.A; m2 += x.y2 * e.A; As += e.A;
+    }
+    const float pw = std::max(0.1f * pp_[i], pp_[i] + rp_[i] * std::sqrt(g[i] * pp_[i] / rp_[i]) * up_[i]);
+    const float inv = 1.0f / in.A;
+    fM_[f] = m * inv; fE_[f] = me * inv; f1_[f] = m1 * inv; f2_[f] = m2 * inv;
+    fP_[f] = (mp + pw * std::max(0.0f, in.A - As)) * inv;
+    Ghost& q = ghosts_[in.slot];
+    q.r = rp_[i]; q.u = up_[i]; q.p = pp_[i]; q.y1 = y1p_[i]; q.y2 = y2p_[i];
+}
+
 void GasNet::connectGap(const PipeEnd& a, const PipeEnd& b, int host, float open, float kIn, float dt) {
     if (open <= 0.0f) { connectMerge(&a, 1, b); return; }
     float* const flux[5] = {fM_, fP_, fE_, f1_, f2_};

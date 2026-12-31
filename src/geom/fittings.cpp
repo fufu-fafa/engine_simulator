@@ -125,4 +125,19 @@ void Stand::post(float x, float z, float top) {
     for (int k = 0; k < 4; ++k) m.append(capScrew(0.007f).paint(kDarkSteel), translate(x + (k & 1 ? 0.027f : -0.027f), floorY + 0.006f, z + (k & 2 ? 0.027f : -0.027f)));
 }
 
+float canRadius(double volume, double len, float r) { return std::sqrt(float(volume / (len * v10::kPi)) + r * r); }
+
+Mesh canShell(float r, float R, float len, Mat mat) {
+    const float t = 0.0014f;
+    return lathe({{r + 0.0004f, 0}, {r + 0.006f, 0.0010f}, {R - 0.014f, 0.0170f}, {R - 0.003f, 0.0260f}, {R, 0.0330f}, {R + 0.0016f, 0.0350f}, {R + 0.0016f, 0.0410f}, {R, 0.0430f},
+                  {R, len - 0.0430f}, {R + 0.0016f, len - 0.0410f}, {R + 0.0016f, len - 0.0350f}, {R, len - 0.0330f}, {R - 0.003f, len - 0.0260f}, {R - 0.014f, len - 0.0170f}, {r + 0.006f, len - 0.0010f}, {r + 0.0004f, len},
+                  {r + 0.0004f, len - t}, {r + 0.0055f, len - 0.0026f}, {R - 0.0148f, len - 0.0186f}, {R - 0.0042f, len - 0.0272f}, {R - t, len - 0.0340f}, {R - t, 0.0340f}, {R - 0.0042f, 0.0272f}, {R - 0.0148f, 0.0186f}, {r + 0.0055f, 0.0026f}, {r + 0.0004f, t}}, 64).paint(mat);
+}
+
+Mesh canStrap(float R) {
+    Mesh m = tube(R + 0.0030f, R + 0.0008f, 0.0180f, 64, 0.0005f).paint(kPlastic).transformed(translate(0, -0.0090f, 0));
+    m.append(box({0.0040f, 0.0080f, 0.0180f}, 0.0015f).paint(kMachined), translate(0, 0, R + 0.0185f));
+    return m;
+}
+
 }  // namespace geo

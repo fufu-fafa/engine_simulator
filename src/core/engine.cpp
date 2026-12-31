@@ -47,11 +47,24 @@ int Engine::add(const char* name, PipeKind k, int bank, int idx, double L, std::
 }
 
 static double A(double d) { return circArea(d); }
+static constexpr float kBrick = 300.0f;             // a cell of pipe that resists more than this holds a catalyst: no packing does
+
+// Room for the packing in one of the racing exhaust's silencers
+int Engine::addCan(const char* name, int k) { return add(name, PipeKind::Muffler, -1, k, spec.race.canLen, {{0, spec.race.canVol / spec.race.canLen}}, 0.055, 1.35, 500, 0.02, 1); }
+
+// Last pipe before outlet k
+void Engine::addTip(int k) {
+    const EngineSpec& s = spec;
+    const bool own = !s.stockExhaust() && k < s.outlets();      // otherwise it is the stock one, in use or not
+    const double L = !own ? s.tipLen : s.raceExhaust() ? s.race.tailLen : s.openTailLen, d = !own ? s.tipDia : s.raceExhaust() ? s.race.tailDia : s.pipeDia;
+    iTip[k] = add("tailpipe", PipeKind::Tip, -1, k, L, {{0, A(d)}}, 0.0225, 1.35, 500, 0.006, 1.2);
+}
 
 // Snorkels -> dirty side -> filter -> clean side -> duct -> surge tank -> trumpets, each with its own throttle -> ports;
 // primaries -> collector, catalyst, sub muffler -> main muffler chambers -> three outlets
 void Engine::buildLfa() {
     const EngineSpec& s = spec;
+    const bool race = s.raceExhaust();
     const double Ta = ctl.Tamb;
     for (int b = 0; b < 2; ++b) {
         iSnork[b] = add("snorkel", PipeKind::Snorkel, b, 0, s.snorkelLen, {{0, A(s.snorkelDia)}}, 0.017, 1.4, Ta, 0.006, 1);
@@ -76,26 +89,25 @@ void Engine::buildLfa() {
         const double a5 = 5 * A(s.primaryDia), ap = A(s.pipeDia), c0 = s.catStart, c1 = s.catStart + s.catLen;
         const double L = s.pipeLen + s.throughLen;                  // runs on through the silencer's inlet chamber
         std::vector<AreaKnot> bore{{0, a5}, {s.collectorLen, ap}, {c0 - 0.06, ap}, {c0, A(s.catDia)}, {c1, A(s.catDia)}, {c1 + 0.06, ap}, {L, ap}};
-        if (s.straightPipe) bore = {{0, a5}, {s.collectorLen, ap}, {L, ap}};
+        if (s.catalyst() <= 0) bore = {{0, a5}, {s.collectorLen, ap}, {L, ap}};
         iExh[b] = add("exhaust pipe", PipeKind::Exhaust, b, b, L, std::move(bore), 0.0290, 1.34, Te, 0.0060, 1.4);
     }
     const double vA = s.mufflerIn * s.mufflerVol, vB = s.mufflerMid * s.mufflerVol, vR = s.mufflerVol - vA - vB, w = s.mufflerWidth;
     iSub = add("sub muffler", PipeKind::SubMuffler, -1, 0, s.subLen, {{0, s.subVol / s.subLen}}, 0.065, 1.35, Te, 0.02, 1);
     const double dm = w / 7.0;                       // seven cells across, five in the light solver: both have one in the middle
-    iMufA = add("muffler inlet chamber", PipeKind::Muffler, -1, 0, w, {{0, vA / w}}, dm, 1.35, Te, 0.02, 1);
-    iMufB = add("muffler inner chamber", PipeKind::Muffler, -1, 1, w, {{0, vB / w}}, dm, 1.35, Te, 0.02, 1);
+    iMufA = race ? addCan("silencer", 0) : add("muffler inlet chamber", PipeKind::Muffler, -1, 0, w, {{0, vA / w}}, dm, 1.35, Te, 0.02, 1);
+    iMufB = race ? addCan("silencer", 1) : add("muffler inner chamber", PipeKind::Muffler, -1, 1, w, {{0, vB / w}}, dm, 1.35, Te, 0.02, 1);
     iMufR = add("muffler resonance chamber", PipeKind::Muffler, -1, 2, w, {{0, vR / w}}, dm, 1.35, Te, 0.02, 1);
     for (int b = 0; b < 2; ++b) {
         iTubeA[b] = add("inner tube A-B", PipeKind::Inner, b, 0, s.transferLen, {{0, A(s.transferDia)}}, 0.0225, 1.35, Te, 0.008, 1);
         iTubeB[b] = add("inner tube B-R", PipeKind::Inner, b, 1, s.transferLen, {{0, A(s.transferDia)}}, 0.0225, 1.35, Te, 0.008, 1);
     }
-    for (int k = 0; k < s.tips; ++k) {               // straight-piped, the first two are the open ends of the two pipes
-        const bool open = s.straightPipe && k < s.banks;
-        iTip[k] = add("tailpipe", PipeKind::Tip, -1, k, open ? s.openTailLen : s.tipLen, {{0, A(open ? s.pipeDia : s.tipDia)}}, 0.0225, 1.35, Te, 0.006, 1.2);
-    }
-    // Both exhausts have the same list of pipes, so that one can take over from the other in mid-run and the picture
-    // fits either. What a straight-piped car does without stays in the list, closed at both ends.
+    for (int k = 0; k < s.tips; ++k) addTip(k);      // racing or straight-piped, the first two are the ends of the two pipes
+    // All exhausts have the same list of pipes, so that one can take over from another in mid-run and the picture fits
+    // each. What one of them does without stays in the list, closed at both ends.
     silencers_ = {iSub, iMufA, iMufB, iMufR, iTubeA[0], iTubeA[1], iTubeB[0], iTubeB[1], iTip[2]};
+    if (!s.stockExhaust()) unused_ = {iTubeA[0], iTubeA[1], iTubeB[0], iTubeB[1], iTip[2]};
+    if (race) { iCan[0] = iMufA; iCan[1] = iMufB; }
     chambers_ = {iPlenum, iSub, iMufA, iMufB, iMufR, iDirty[0], iDirty[1], iClean[0], iClean[1]};
 }
 
@@ -121,7 +133,8 @@ void Engine::buildMiata() {
     iExh[0] = add("exhaust pipe", PipeKind::Exhaust, 0, 0, s.pipeLen, {{0, 2 * A(s.secondaryDia)}, {s.collectorLen, A(s.collectorDia)}, {s.flexEnd, A(s.collectorDia)}, {s.flexEnd + 0.06, A(s.pipeDia)}, {s.pipeLen, A(s.pipeDia)}},
                   0.0290, 1.34, Te, 0.0060, 1.4);
     iSub = add("resonator", PipeKind::SubMuffler, -1, 0, s.subLen, {{0, s.subVol / s.subLen}}, 0.065, 1.35, Te, 0.02, 1);
-    iMufA = add("muffler", PipeKind::Muffler, -1, 0, s.mufLen, {{0, s.mufVol / s.mufLen}}, 0.065, 1.35, Te, 0.02, 1);
+    iMufA = s.raceExhaust() ? addCan("muffler", 0) : add("muffler", PipeKind::Muffler, -1, 0, s.mufLen, {{0, s.mufVol / s.mufLen}}, 0.065, 1.35, Te, 0.02, 1);
+    if (s.raceExhaust()) iCan[0] = iMufA;
     iTip[0] = add("tailpipe", PipeKind::Tip, -1, 0, s.tipLen, {{0, A(s.tipDia)}}, 0.0225, 1.35, Te, 0.006, 1.2);
     silencers_ = {iSub, iMufA};
     chambers_ = {iPlenum, iSub, iMufA, iClean[0]};
@@ -149,26 +162,48 @@ void Engine::buildBike() {
         // The catalyst's cones have to end before the pipe does: a wide mouth on a narrow junction would pump by itself
         const double two = 2 * A(s.primaryDia), a = A(s.secondaryDia), c0 = catalystAt(), c1 = c0 + s.catLen;
         std::vector<AreaKnot> bore{{0, two}, {0.06, a}, {c0 - 0.03, a}, {c0, A(s.catDia)}, {c1, A(s.catDia)}, {c1 + 0.03, a}, {s.secondaryLen, a}};
-        if (s.straightPipe) bore = {{0, two}, {0.06, a}, {s.secondaryLen, a}};
+        if (s.catalyst() <= 0) bore = {{0, two}, {0.06, a}, {s.secondaryLen, a}};
         iSecondary[b] = add("secondary", PipeKind::Exhaust, b, 100 + b, s.secondaryLen, std::move(bore), 0.0290, 1.34, Te, 0.0065, 1.5);
     }
     const double L = s.pipeLen + s.throughLen;                      // runs on through the silencer's first chamber
     iExh[0] = add("exhaust pipe", PipeKind::Exhaust, 0, 0, L, {{0, 2 * A(s.secondaryDia)}, {s.collectorLen, A(s.pipeDia)}, {L, A(s.pipeDia)}}, 0.0290, 1.34, Te, 0.0060, 1.4);
     const double vA = s.mufflerIn * s.mufflerVol, vB = s.mufflerMid * s.mufflerVol, w = s.mufflerWidth;
-    iMufA = add("silencer, first chamber", PipeKind::Muffler, -1, 0, w, {{0, vA / w}}, w / 5.0, 1.35, Te, 0.02, 1);
-    iMufB = add("silencer, second chamber", PipeKind::Muffler, -1, 1, w, {{0, vB / w}}, w / 5.0, 1.35, Te, 0.02, 1);
-    for (int b = 0; b < 2; ++b) iTubeA[b] = add("inner tube", PipeKind::Inner, b, 0, s.transferLen, {{0, A(s.transferDia)}}, 0.0225, 1.35, Te, 0.008, 1);
-    for (int k = 0; k < s.tips; ++k) {                              // straight-piped, the first is the open end of the one pipe
-        const bool open = s.straightPipe && k == 0;
-        iTip[k] = add("tailpipe", PipeKind::Tip, -1, k, open ? s.openTailLen : s.tipLen, {{0, A(open ? s.pipeDia : s.tipDia)}}, 0.0225, 1.35, Te, 0.006, 1.2);
+    const bool race = s.raceExhaust(), pair = race && s.race.tips > 1;
+    iMufA = pair ? addCan("silencer", 0) : add("silencer, first chamber", PipeKind::Muffler, -1, 0, w, {{0, vA / w}}, w / 5.0, 1.35, Te, 0.02, 1);
+    iMufB = pair ? addCan("silencer", 1) : add("silencer, second chamber", PipeKind::Muffler, -1, 1, w, {{0, vB / w}}, w / 5.0, 1.35, Te, 0.02, 1);
+    for (int b = 0; b < 2; ++b) {
+        if (const double l = s.race.linkLen; pair && !b) iTubeA[b] = add("link pipe", PipeKind::Exhaust, -1, 0, l, {{0, A(s.pipeDia)}, {l - 0.06, A(s.pipeDia)}, {l, s.race.tips * A(s.race.tailDia)}}, 0.0290, 1.34, Te, 0.0060, 1.4);
+        else iTubeA[b] = add("inner tube", PipeKind::Inner, b, 0, s.transferLen, {{0, A(s.transferDia)}}, 0.0225, 1.35, Te, 0.008, 1);
     }
+    for (int k = 0; k < s.tips; ++k) addTip(k);                     // straight-piped, the first is the open end of the one pipe
     silencers_ = {iMufA, iMufB, iTubeA[0], iTubeA[1]};
+    if (!s.stockExhaust()) unused_ = {iTubeA[1]};
+    if (!s.stockExhaust() && !pair) unused_.push_back(iTubeA[0]);
+    if (s.tips > s.outlets()) unused_.push_back(iTip[1]);
+    if (pair) { iCan[0] = iMufA; iCan[1] = iMufB; }
     chambers_ = {iPlenum, iDirty[0], iMufA, iMufB};
     if (s.tips > 1) silencers_.push_back(iTip[1]);
     if (s.mufLen > 0) {
-        iMufR = add("rear silencer", PipeKind::Muffler, -1, 2, s.mufLen, {{0, s.mufVol / s.mufLen}}, 0.055, 1.35, Te, 0.02, 1);
+        iMufR = race ? addCan("silencer", 2) : add("rear silencer", PipeKind::Muffler, -1, 2, s.mufLen, {{0, s.mufVol / s.mufLen}}, 0.055, 1.35, Te, 0.02, 1);
+        if (race) iCan[0] = iMufR;
         silencers_.push_back(iMufR); chambers_.push_back(iMufR);
     }
+}
+
+// Catalyst brick: laminar channels plus entrance losses. Fewer, wider cells resist less, and give up less heat, in proportion
+void Engine::brick(int pipe, double from) {
+    const Pipe& q = net.pipes[size_t(pipe)];
+    const float c = float(spec.catalyst());
+    if (c <= 0) return;
+    for (int k = 0; k < q.n; ++k)
+        if (const double x = (k + 0.5) * q.dx; x > from && x < from + spec.catLen) { net.lin[q.o + k] = 1050.0f * c; net.fr[q.o + k] = 17.0f * c; net.ht[q.o + k] *= 90.0f * c; }
+}
+
+// The pipe runs through the can, its wall full of holes, from so far along it
+void Engine::wrap(int pipe, int can, double from, double len, double holes, double dia) {
+    const Pipe &e = net.pipes[size_t(pipe)], &q = net.pipes[size_t(can)];
+    for (int k = 0; k < e.n; ++k)
+        if (const double x = (k + 0.5) * e.dx - from; x >= 0 && x <= len) perf_.push_back({e.o + k, q.o + clampv(int(x / q.dx), 0, q.n - 1), float(holes * kPi * dia * e.dx), 2.6f, 0.005f, 0});
 }
 
 // Air filters, catalysts and the perforated tubes of the shared sub muffler
@@ -176,21 +211,17 @@ void Engine::coupleLfa() {
     const EngineSpec& s = spec;
     for (int b = 0; b < 2; ++b) filter_.push_back({net.pipes[iDirty[b]].o, net.pipes[iClean[b]].o, 0.012f, 9.0f, 0.03f, 0});
     const Pipe& sub = net.pipes[iSub];
-    for (int b = 0; b < 2 && !s.straightPipe; ++b) {
+    for (int b = 0; b < 2; ++b) {
         const Pipe& e = net.pipes[iExh[b]];
-        for (int k = 0; k < e.n; ++k) {
-            const double x = (k + 0.5) * e.dx - s.subStart;
-            if (x + s.subStart > s.pipeLen) through_.push_back({e.o + k, across(iMufA, side(b) * kPipeX), float(s.throughHoles * kPi * s.pipeDia * e.dx), 2.6f, 0.005f, 0});
-            if (x < 0 || x > s.subLen) continue;
-            const int c = sub.o + clampv(int(x / sub.dx), 0, sub.n - 1);
-            perf_.push_back({e.o + k, c, float(s.subHoles * kPi * s.pipeDia * e.dx), 2.6f, 0.005f, 0});
+        brick(iExh[b], s.catStart);
+        if (s.stockExhaust()) {
+            wrap(iExh[b], iSub, s.subStart, s.subLen, s.subHoles, s.pipeDia);
+            for (int k = 0; k < e.n; ++k)
+                if ((k + 0.5) * e.dx > s.pipeLen) through_.push_back({e.o + k, across(iMufA, side(b) * kPipeX), float(s.throughHoles * kPi * s.pipeDia * e.dx), 2.6f, 0.005f, 0});
         }
-        // Catalyst brick: laminar channels plus entrance losses.
-        for (int k = 0; k < e.n; ++k) {
-            const double x = (k + 0.5) * e.dx;
-            if (x > s.catStart && x < s.catStart + s.catLen) {
-                net.lin[e.o + k] = 1050.0f; net.fr[e.o + k] = 17.0f; net.ht[e.o + k] *= 90.0f;
-            }
+        if (s.raceExhaust()) {                               // its silencers reach from the end of this pipe over into the next
+            wrap(iExh[b], iCan[b], s.pipeLen + s.race.canStart, s.race.canLen, s.race.holes, s.pipeDia);
+            wrap(iTip[b], iCan[b], s.race.canStart - s.throughLen, s.race.canLen, s.race.holes, s.race.tailDia);
         }
     }
     for (int k = sub.o; k < sub.o + sub.n; ++k) net.lin[k] = 250.0f;      // absorptive packing
@@ -201,36 +232,32 @@ void Engine::coupleLfa() {
 // Holes in the wall of the pipe, all the way through the resonator and the muffler
 void Engine::coupleMiata() {
     const EngineSpec& s = spec;
-    const Pipe& e = net.pipes[iExh[0]];
-    const struct { int id; double start, len; } can[2] = {{iSub, s.subStart, s.subLen}, {iMufA, s.mufStart, s.mufLen}};
-    for (const auto& c : can) {
-        const Pipe& q = net.pipes[c.id];
-        for (int k = 0; k < e.n && !s.straightPipe; ++k) {
-            const double x = (k + 0.5) * e.dx - c.start;
-            if (x >= 0 && x <= c.len) perf_.push_back({e.o + k, q.o + clampv(int(x / q.dx), 0, q.n - 1), float(s.subHoles * kPi * s.pipeDia * e.dx), 2.6f, 0.005f, 0});
-        }
-        for (int k = q.o; k < q.o + q.n; ++k) net.lin[k] = 250.0f;        // absorptive packing
-    }
+    if (s.stockExhaust()) { wrap(iExh[0], iSub, s.subStart, s.subLen, s.subHoles, s.pipeDia); wrap(iExh[0], iMufA, s.mufStart, s.mufLen, s.subHoles, s.pipeDia); }
+    if (s.raceExhaust()) wrap(iExh[0], iCan[0], s.race.canStart, s.race.canLen, s.race.holes, s.pipeDia);
+    for (int id : {iSub, iMufA}) for (int k = net.pipes[id].o; k < net.pipes[id].o + net.pipes[id].n; ++k) net.lin[k] = 250.0f;        // absorptive packing
 }
 
 void Engine::coupleBike() {
     const EngineSpec& s = spec;
     const Pipe& pl = net.pipes[iPlenum];
     for (int k = pl.o; k < pl.o + pl.n; ++k) filter_.push_back({net.pipes[iDirty[0]].o, k, float(0.030 / pl.n), 9.0f, 0.03f, 0});
-    if (s.straightPipe) return;
-    for (int b = 0; b < 2; ++b) {
-        const Pipe& q = net.pipes[iSecondary[b]];
-        for (int k = 0; k < q.n; ++k)
-            if (const double x = (k + 0.5) * q.dx; x > catalystAt() && x < catalystAt() + s.catLen) { net.lin[q.o + k] = 1050.0f; net.fr[q.o + k] = 17.0f; net.ht[q.o + k] *= 90.0f; }
+    if (s.straightPipe()) return;
+    for (int b = 0; b < 2; ++b) brick(iSecondary[b], catalystAt());
+    if (s.raceExhaust()) {
+        for (int k = 0; k < s.outlets(); ++k) {
+            wrap(iTip[k], iCan[k], s.race.canStart, s.race.canLen, s.race.holes, s.race.tailDia);
+            const Pipe& q = net.pipes[iCan[k]];
+            for (int c = q.o; c < q.o + q.n; ++c) net.lin[c] = 250.0f;        // packing
+        }
+        return;
     }
     const Pipe& e = net.pipes[iExh[0]];
     for (int k = 0; k < e.n; ++k)
         if ((k + 0.5) * e.dx > s.pipeLen) through_.push_back({e.o + k, across(iMufA, 0.0), float(s.throughHoles * kPi * s.pipeDia * e.dx), 2.6f, 0.005f, 0});
     for (int id : {iMufA, iMufB}) for (int k = net.pipes[id].o; k < net.pipes[id].o + net.pipes[id].n; ++k) net.lin[k] = 250.0f;      // packing
     if (iMufR < 0) return;
-    const Pipe &t = net.pipes[iTip[0]], &q = net.pipes[iMufR];                       // the tailpipe runs through the rear silencer, its wall full of holes
-    for (int k = 0; k < t.n; ++k)
-        if (const double x = (k + 0.5) * t.dx - s.mufStart; x >= 0 && x <= s.mufLen) perf_.push_back({t.o + k, q.o + clampv(int(x / q.dx), 0, q.n - 1), float(s.subHoles * kPi * s.tipDia * t.dx), 2.6f, 0.005f, 0});
+    const Pipe& q = net.pipes[iMufR];
+    wrap(iTip[0], iMufR, s.mufStart, s.mufLen, s.subHoles, s.tipDia);                // the tailpipe runs through the rear silencer
     for (int k = q.o; k < q.o + q.n; ++k) net.lin[k] = 250.0f;
 }
 
@@ -273,7 +300,7 @@ void Engine::build() {
             const int i = q.o + c;
             const double D = areaDia(net.vol[i] / q.dx), per = kPi * D, t = k == PipeKind::Primary ? 1.2e-3 : 1.4e-3;
             double C = 7900.0 * 520.0 * t * per * q.dx, ext = per * q.dx;
-            if (k == PipeKind::Exhaust && net.lin[i] > 500) C += 0.62 * 1050.0 / (s.catLen / q.dx);   // ceramic brick
+            if (k == PipeKind::Exhaust && net.lin[i] > kBrick) C += 0.62 * 1050.0 / (s.catLen / q.dx);   // ceramic brick
             if (k == PipeKind::Inner) ext *= 0.05;
             wallCells.push_back(i);
             wallC.push_back(float(C));
@@ -288,7 +315,9 @@ void Engine::adopt(const Engine& o) {
     auto own = std::make_unique<Engine>(*this);
     *this = o;
     dt = own->dt; rate = own->rate; net = own->net;
-    spec.straightPipe = own->spec.straightPipe;
+    spec.breatheAs(own->spec); unused_ = own->unused_;
+    if (spec.match != o.spec.match) for (double& a : ecu.airLearn) a = 1.0;      // what was learned belongs to the other map
+    std::copy(std::begin(own->iCan), std::end(own->iCan), iCan);
     std::copy(std::begin(own->plenumCell), std::end(own->plenumCell), plenumCell);
     wallCells = own->wallCells; wallC = own->wallC; wallExt = own->wallExt; wallCond = own->wallCond;
     const auto keepFlow = [](std::vector<Coupling>& mine, const std::vector<Coupling>& old) {
@@ -300,7 +329,7 @@ void Engine::adopt(const Engine& o) {
     filter_ = own->filter_; keepFlow(filter_, o.filter_);
     through_ = own->through_; keepFlow(through_, o.through_);
     net.resample(o.net);
-    if (spec.straightPipe != o.spec.straightPipe) {      // silencers come off the shelf, or go back on it, full of plain air
+    if (spec.exhaustFit != o.spec.exhaustFit) {          // silencers come off the shelf, or go back on it, full of plain air
         for (int id : silencers_) net.fill(id, float(ctl.pAmb), float(ctl.Tamb));
         net.primitives();
         std::fill(std::begin(radTip_), std::end(radTip_), 0.0f);
@@ -411,12 +440,11 @@ void Engine::airBike(float h) {
 
 void Engine::exhaustLfa(float h) {
     const float pa = float(ctl.pAmb), Ta = float(ctl.Tamb);
-    if (spec.straightPipe) for (int id : {iTubeA[0], iTubeA[1], iTubeB[0], iTubeB[1], iTip[2]}) { net.setWall(net.left(id)); net.setWall(net.right(id)); }
     for (int b = 0; b < 2; ++b) {
         PipeEnd in[kMaxThrows];
         for (int t = 0; t < spec.throws; ++t) in[t] = net.right(iPrimary[2 * t + b]);
         net.connectMerge(in, spec.throws, net.left(iExh[b]));
-        if (spec.straightPipe) {
+        if (!spec.stockExhaust()) {
             const PipeEnd end = net.right(iExh[b]);
             net.connectMerge(&end, 1, net.left(iTip[b]));
         } else {
@@ -434,11 +462,11 @@ void Engine::exhaustLfa(float h) {
                 net.addSource(net.pipes[iPrimary[2 * t + b]].o + 1, m, m * 1005.0f * Ta, 0, 0);
             }
     }
-    for (Coupling& q : perf_) net.connectCells(q.a, q.b, q.area, q.loss, q.len, q.m, h, float(spec.subPacking));
+    for (Coupling& q : perf_) net.connectCells(q.a, q.b, q.area, q.loss, q.len, q.m, h, packing());
     for (Coupling& q : through_) net.connectCells(q.a, q.b, q.area, q.loss, q.len, q.m, h);
     src.tipU[2] = src.tipQ[2] = 0;
     for (int k = 0; k < spec.outlets(); ++k) {
-        if (!spec.straightPipe) net.connectVolume(net.left(iTip[k]), across(iMufR, (k - 1) * kTipX), 1.0f, 0.4f, 0.0f, h);
+        if (spec.stockExhaust()) net.connectVolume(net.left(iTip[k]), across(iMufR, (k - 1) * kTipX), 1.0f, 0.4f, 0.0f, h);
         const PipeEnd mouth = net.right(iTip[k]);
         const EndFlow f = net.connectAtmosphere(mouth, pa, Ta, 1.0f, 0.3f, radTip_[k], h);
         src.tipU[k] = -f.vel;
@@ -455,7 +483,7 @@ void Engine::exhaustMiata(float h) {
     const PipeEnd in[2] = {net.right(iSecondary[0]), net.right(iSecondary[1])}, end = net.right(iExh[0]);
     net.connectMerge(in, 2, net.left(iExh[0]));
     net.connectMerge(&end, 1, net.left(iTip[0]));
-    for (Coupling& q : perf_) net.connectCells(q.a, q.b, q.area, q.loss, q.len, q.m, h, float(spec.subPacking));
+    for (Coupling& q : perf_) net.connectCells(q.a, q.b, q.area, q.loss, q.len, q.m, h, packing());
     const PipeEnd mouth = net.right(iTip[0]);
     const EndFlow f = net.connectAtmosphere(mouth, float(ctl.pAmb), float(ctl.Tamb), 1.0f, 0.3f, radTip_[0], h);
     src.tipU[0] = -f.vel;
@@ -464,7 +492,6 @@ void Engine::exhaustMiata(float h) {
 
 void Engine::exhaustBike(float h) {
     const float pa = float(ctl.pAmb), Ta = float(ctl.Tamb);
-    if (spec.straightPipe) for (int id : {iTubeA[0], iTubeA[1], iTip[1]}) if (id >= 0) { net.setWall(net.left(id)); net.setWall(net.right(id)); }
     const bool vee = spec.banks > 1;
     for (int b = 0; b < 2; ++b) {                        // see secondaryOf()
         const PipeEnd in[2] = {net.right(iPrimary[b]), net.right(iPrimary[vee ? 2 + b : 3 - b])};
@@ -472,7 +499,11 @@ void Engine::exhaustBike(float h) {
     }
     const PipeEnd in[2] = {net.right(iSecondary[0]), net.right(iSecondary[1])}, end = net.right(iExh[0]);
     net.connectMerge(in, 2, net.left(iExh[0]));
-    if (spec.straightPipe) net.connectMerge(&end, 1, net.left(iTip[0]));
+    if (spec.outlets() > 1 && spec.raceExhaust()) {      // up to the fork, and on to either silencer
+        const PipeEnd out[2] = {net.left(iTip[0]), net.left(iTip[1])};
+        net.connectMerge(&end, 1, net.left(iTubeA[0]));
+        net.connectSplit(net.right(iTubeA[0]), out, 2);
+    } else if (!spec.stockExhaust()) net.connectMerge(&end, 1, net.left(iTip[0]));
     else {
         const float valve = 0.02f + 0.95f * float(ecu.exhaustFlap);                            // shut, it still leaks a little
         net.connectVolume(end, across(iMufB, 0.0), valve, 0.5f, 0.0f, h);
@@ -481,11 +512,11 @@ void Engine::exhaustBike(float h) {
             net.connectVolume(net.right(iTubeA[b]), across(iMufB, side(b) * 0.30 * spec.mufflerWidth), 1.0f, 0.5f, 0.0f, h);
         }
         for (Coupling& q : through_) net.connectCells(q.a, q.b, q.area, q.loss, q.len, q.m, h);
-        for (Coupling& q : perf_) net.connectCells(q.a, q.b, q.area, q.loss, q.len, q.m, h, float(spec.subPacking));
     }
+    for (Coupling& q : perf_) net.connectCells(q.a, q.b, q.area, q.loss, q.len, q.m, h, packing());
     src.tipU[1] = src.tipQ[1] = 0;
     for (int k = 0; k < spec.outlets(); ++k) {
-        if (!spec.straightPipe) net.connectVolume(net.left(iTip[k]), across(iMufB, (spec.tips > 1 ? side(k) : 1.0) * 0.42 * spec.mufflerWidth), 1.0f, 0.4f, 0.0f, h);
+        if (spec.stockExhaust()) net.connectVolume(net.left(iTip[k]), across(iMufB, (spec.tips > 1 ? side(k) : 1.0) * 0.42 * spec.mufflerWidth), 1.0f, 0.4f, 0.0f, h);
         const PipeEnd mouth = net.right(iTip[k]);
         const EndFlow f = net.connectAtmosphere(mouth, pa, Ta, 1.0f, 0.3f, radTip_[k], h);
         src.tipU[k] = -f.vel;
@@ -497,7 +528,7 @@ void Engine::gasStep(float h) {
     net.primitives();
     net.predict(h);
     net.fluxes();
-    for (int id : chambers_) { net.setWall(net.left(id)); net.setWall(net.right(id)); }
+    for (const auto* shut : {&chambers_, &unused_}) for (int id : *shut) { net.setWall(net.left(id)); net.setWall(net.right(id)); }
 
     if (spec.machine == Machine::Miata) airMiata(h); else if (spec.motorcycle()) airBike(h); else airLfa(h);
     const float pa = float(ctl.pAmb);
@@ -910,7 +941,7 @@ void Engine::slowStep(double h) {
     for (int b = 0; b < (spec.motorcycle() ? 2 : spec.banks); ++b) {
         const Pipe& e = net.pipes[spec.motorcycle() ? iSecondary[b] : iExh[b]];
         double T = 0; int n = 0;
-        for (int k = 0; k < e.n; ++k) if (net.lin[e.o + k] > 500) { T += net.Tw[e.o + k]; ++n; }
+        for (int k = 0; k < e.n; ++k) if (net.lin[e.o + k] > kBrick) { T += net.Tw[e.o + k]; ++n; }
         catT[b] = n ? T / n : ctl.Tamb;
     }
 

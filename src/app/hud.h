@@ -16,7 +16,8 @@ struct HudState {
     double dynoRpm = 4000;
     v10::EngineSpec edit;                    // build sheet being edited
     bool wantRebuild = false, wantSweep = false, wantCsv = false, camJump = false;
-    std::vector<v10::Pipe> pipes;            // layout of the gas network currently simulated
+    std::vector<v10::Pipe> layout[4];        // of the gas network: with the headers the engine was sold with, and with those to match each exhaust
+    std::vector<v10::Pipe> pipes; size_t pipesOf = 0;      // the one currently simulated, and its place among those
     std::vector<int> exhaust[kMaxCyl];       // the way out for each cylinder: primary first
     int iTrumpet[kMaxCyl]{}, iPort[kMaxCyl]{}, iHorn[kMaxCyl]{};      // iHorn: -1 without movable horns
     float building = -1; const char* buildStep = "";
