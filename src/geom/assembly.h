@@ -96,6 +96,7 @@ struct Assembly {
     std::array<std::vector<Vec3>, kMaxCyl> headers; // routed primary centrelines
     float headerLen[kMaxCyl]{};             // achieved developed lengths, m
     float headerGap = 0, headerBend = 0, pipeBend = 0, pipeLen = 0, openTail = 0, secondaryLen = 0;   // routing quality
+    float bendMargin = 1e9f, selfGap = 1e9f;        // Panigale: the worst of all its exhaust tubes, see router.h
     int add(Mesh m) { meshes.push_back(std::move(m)); return int(meshes.size()) - 1; }
     Part& part(const char* name, Mesh m, int group, uint32_t flags = 0, int cap = -1) {
         Part p; p.name = name; p.mesh = add(std::move(m)); p.group = group; p.flags = flags; p.cap = cap; parts.push_back(p); return parts.back();

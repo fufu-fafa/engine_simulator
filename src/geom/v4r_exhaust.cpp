@@ -60,6 +60,34 @@ Vec3 clear(const V4rLines& l, Vec3 p, float r) {
     return out * 0.7f;
 }
 
+// A tube along a clamped cubic B-spline over its two ends, a lead of the given length at either and three points between
+// them. Those are moved away from the straight line between the ends, or towards it, until the length is right
+void bendAlong(RoutedTube& q, float leadIn, const Vec3 (&via)[3], float leadOut, int points) {
+    const auto curve = [&](float f) {
+        std::vector<Vec3> c{q.p0, q.p0 + q.d0 * leadIn};
+        for (int k = 0; k < 3; ++k) { const Vec3 m = lerp(q.p0, q.p1, 0.25f * float(k + 1)); c.push_back(m + (via[k] - m) * f); }
+        c.push_back(q.p1 - q.d1 * leadOut); c.push_back(q.p1);
+        const int spans = int(c.size()) - 3;
+        const auto knot = [&](int k) { return clampf(float(k - 3), 0, float(spans)); };
+        std::vector<Vec3> p;
+        for (int k = 0; k <= 160; ++k) {                    // de Boor
+            const float u = float(spans) * float(k) / 160;
+            const int j = 3 + std::min(spans - 1, int(u));
+            Vec3 d[4];
+            for (int i = 0; i < 4; ++i) d[i] = c[size_t(j - 3 + i)];
+            for (int r = 1; r < 4; ++r) for (int i = 3; i >= r; --i) { const float a = knot(i + j - 3); d[i] = lerp(d[i - 1], d[i], (u - a) / (knot(i + 1 + j - r) - a)); }
+            p.push_back(d[3]);
+        }
+        return p;
+    };
+    float lo = 0.6f, hi = 1.6f;
+    for (int k = 0; k < 22; ++k) { const float m = 0.5f * (lo + hi); (developedLength(curve(m)) < q.length ? lo : hi) = m; }
+    const Path even = makePath(curve(0.5f * (lo + hi)), 0.002f);
+    q.p.clear();
+    for (int k = 0; k < points; ++k) q.p.push_back(even.frame(even.len * float(k) / float(points - 1)).T);
+    q.p.front() = q.p0; q.p.back() = q.p1;
+}
+
 }  // namespace
 
 void buildV4rExhaust(BuildContext& c) {
@@ -73,7 +101,7 @@ void buildV4rExhaust(BuildContext& c) {
     Mesh tubes, beads, flanges, merges, studs;
 
     // --- Primaries, a pair for every bank ---
-    const Vec3 hub[2] = {{0, -0.0950f, 0.2300f}, {0, -0.0200f, -0.3300f}}, down[2] = {normalize({0, -0.92f, -0.39f}), normalize({0, -0.99f, 0.12f})};
+    const Vec3 hub[2] = {{0, -0.0950f, 0.1750f}, {0, -0.0200f, -0.3300f}}, down[2] = {normalize({0, -0.75f, -0.66f}), normalize({0, -0.99f, 0.12f})};
     std::vector<RoutedTube> T(4);
     const float gap = r1 * 1.05f;
     for (int i = 0; i < 4; ++i) {
@@ -86,9 +114,11 @@ void buildV4rExhaust(BuildContext& c) {
         const float o = b ? -1.0f : 1.0f;
         q.guide = {q.p0 + q.d0 * 0.060f + Vec3{-0.15f * q.p0.x, -0.010f, 0}, {0.5f * (q.p0.x + q.p1.x), 0.5f * (q.p0.y + q.p1.y), std::max(q.p0.z * o, q.p1.z * o) * o + 0.060f * o}};
     }
-    RouterOptions o; o.points = 38; o.iterations = 2200; o.gap = 0.005f; o.straight = 0.020f;
+    RouterOptions o; o.points = 38; o.iterations = 2200; o.gap = 0.005f; o.straight = 0.020f; o.stiffEnds = true;
     o.push = [&](Vec3 p, float r) { return clear(l, p, r); };
     route(T, o);
+    const auto judge = [&](const RoutedTube& q) { a.bendMargin = std::min(a.bendMargin, bendMargin(q)); a.selfGap = std::min(a.selfGap, selfGap(q)); };
+    for (const RoutedTube& q : T) judge(q);
     a.headerGap = minimumGap(T); a.headerBend = 1e9f;
     for (int i = 0; i < 4; ++i) {
         a.headerBend = std::min(a.headerBend, minimumBend(T[size_t(i)].p));
@@ -120,16 +150,22 @@ void buildV4rExhaust(BuildContext& c) {
         RoutedTube& q = S[size_t(b)];
         q.p0 = hub[b] + down[b] * cone; q.d0 = down[b]; q.p1 = last + Vec3{b ? 1.03f * rs : -1.03f * rs, 0, 0}; q.d1 = back;
         q.length = float(s.secondaryLen) - cone; q.radius = rs;
-        if (b) q.guide = {q.p0 + Vec3{0.030f, -0.050f, 0.060f}, {0.070f, -0.150f, -0.150f}, {0.055f, -0.215f, -0.130f}};
-        else q.guide = {q.p0 + Vec3{0, -0.045f, -0.030f}, {-0.020f, l.sumpBottom - rk - 0.010f, 0.080f}, {-0.025f, l.sumpBottom - rk - 0.010f, -0.060f}};
+        if (!b) q.guide = {q.p0 + Vec3{0, -0.045f, -0.030f}, {-0.020f, l.sumpBottom - rk - 0.010f, 0.080f}, {-0.025f, l.sumpBottom - rk - 0.010f, -0.060f}};
     }
     o.points = 40; o.iterations = 2200; o.straight = 0.020f; o.gap = 0.004f;
-    route(S, o);
+    std::vector<RoutedTube> front{S[0]};
+    route(front, o);
+    S[0] = front[0];
+    // The rear bank's has to turn by three quarters of a circle in little room, more than the router can do without a crease.
+    // It goes round on the right, away from the chain, over the front bank's catalyst; the points are the result of a search
+    // for the widest bends, for the catalyst too, that stay clear of everything around
+    bendAlong(S[1], 0.0427f, {{-0.1062f, -0.1663f, -0.3153f}, {-0.1197f, -0.0815f, -0.1660f}, {0.0319f, -0.1503f, -0.0805f}}, 0.0298f, o.points);
+    for (const RoutedTube& q : S) judge(q);
     a.headerGap = std::min(a.headerGap, minimumGap(S));
     Mesh plain, cats, bricks;                               // the stretch with the catalyst, or a plain one in its place
     for (int b = 0; b < 2; ++b) {
         const Path path = spline(S[size_t(b)].p, 0.004f);
-        a.secondaryLen = path.len + cone;
+        if (!b || std::fabs(path.len + cone - float(s.secondaryLen)) > std::fabs(a.secondaryLen - float(s.secondaryLen))) a.secondaryLen = path.len + cone;      // the one further off
         const float c0 = float(e.catalystAt()) - cone, c1 = c0 + float(s.catLen), p0 = std::max(0.004f, c0 - 0.030f), p1 = std::min(path.len - 0.004f, c1 + 0.030f);
         const auto bind = c.cells(e.iSecondary[b], 0, path.len, cone, s.secondaryLen);
         const auto add = [&](Mesh& to, const std::function<float(float)>& r, float from, float till) { Mesh q = sweep(path, r, kWall, 36, from, till).paint(kStainless); q.bind(kFieldGas, bind); to.append(q); };
@@ -139,7 +175,7 @@ void buildV4rExhaust(BuildContext& c) {
         Mesh k = sweep(path, [&](float) { return rk - kWall - 0.0004f; }, 0, 36, c0 + 0.002f, c1 - 0.002f).paint(kCatBrick);
         k.bind(kFieldGas, bind); bricks.append(k);
         for (float x : {0.006f, p0, p1, path.len - 0.006f}) { Mesh w = bead(rs); w.bind(kFieldGas, c.cells(e.iSecondary[b], 0, 1, cone + x, cone + x + 0.001f)); beads.append(w, path.frame(x)); }
-        const Xform f = path.frame(std::max(0.030f, c0 - 0.045f)); const Vec3 n = normalize(Vec3{b ? 0.8f : -0.8f, b ? -0.2f : 0.25f, b ? -0.5f : 0.5f} - f.Y * dot(Vec3{b ? 0.8f : -0.8f, b ? -0.2f : 0.25f, b ? -0.5f : 0.5f}, f.Y));      // oxygen sensor ahead of the catalyst
+        const Xform f = path.frame(std::max(0.030f, c0 - 0.045f)); const Vec3 n = normalize(Vec3{-0.8f, b ? -0.2f : 0.25f, b ? -0.5f : 0.5f} - f.Y * dot(Vec3{-0.8f, b ? -0.2f : 0.25f, b ? -0.5f : 0.5f}, f.Y));      // oxygen sensor ahead of the catalyst
         studs.append(lathe({{0, 0}, {0.0082f, 0}, {0.0082f, 0.006f}, {0.0060f, 0.007f}, {0.0060f, 0.030f}, {0.0040f, 0.034f}, {0.0040f, 0.043f}, {0, 0.043f}}, 20).paint(kSteel), alignY(f.T + n * (rs - 0.001f), n));
     }
     Mesh col = merge(S[0].p1, S[1].p1, rs, last, back, rp, lc);
@@ -201,11 +237,12 @@ void buildV4rExhaust(BuildContext& c) {
     {   // The open pipe instead
         std::vector<RoutedTube> P(1);
         RoutedTube& q = P[0];
-        q.p0 = end; q.d0 = back; q.p1 = v3(L.tip[0]); q.d1 = v3(L.out); q.length = float(s.throughLen + s.openTailLen); q.radius = rp;
+        q.p0 = end; q.d0 = back; q.p1 = v3(L.openTip); q.d1 = v3(L.out); q.length = float(s.throughLen + s.openTailLen); q.radius = rp;
         q.guide = {lerp(q.p0, q.p1, 0.5f) + Vec3{0.02f, -0.02f, 0}};
-        RouterOptions w; w.points = 34; w.iterations = 900; w.straight = 0.030f;
+        RouterOptions w; w.points = 34; w.iterations = 900; w.straight = 0.030f; w.stiffEnds = true;
         w.push = [&](Vec3 p, float r) { return p.y < -0.2750f + r ? Vec3{0, 0.7f * (-0.2750f + r - p.y), 0} : Vec3{}; };
         route(P, w);
+        judge(q);
         const Path p = spline(q.p, 0.005f);
         a.openTail = p.len;
         Mesh m = sweep(p, [&](float x) { return rp + 0.0040f * smoothf(p.len - 0.02f, p.len, x); }, kWall, 44).paint(kTitanium);

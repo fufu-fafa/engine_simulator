@@ -100,8 +100,8 @@ int main(int argc, char** argv) {          // lfa, miata or v4r: only the mesh t
             for (int i = 0; i < sp.cylinders; ++i) { lo = std::min(lo, a.headerLen[i]); hi = std::max(hi, a.headerLen[i]); }
             req(miata || bike ? "spread between the four primaries" : "spread between the ten primaries", hi - lo < 0.004f, (hi - lo) * 1e3, "mm");
             req("mean developed length against the solver", std::fabs(0.5f * (lo + hi) - float(sp.primaryLen)) < 0.004f, 0.5 * (lo + hi) * 1e3, "mm");
-            if (miata || bike) req("mean length of the secondaries against the solver", std::fabs(a.secondaryLen - float(sp.secondaryLen)) < 0.004f, a.secondaryLen * 1e3, "mm");
-            req("clearance between tubes", a.headerGap > -0.004f, a.headerGap * 1e3, "mm");
+            if (miata || bike) req(bike ? "length of either secondary against the solver" : "mean length of the secondaries against the solver", std::fabs(a.secondaryLen - float(sp.secondaryLen)) < 0.004f, a.secondaryLen * 1e3, "mm");
+            req("clearance between tubes", a.headerGap > (bike ? 0.0f : -0.004f), a.headerGap * 1e3, "mm");
             req("exhaust pipe length against the solver", std::fabs(a.pipeLen - float(sp.pipeLen)) < 0.004f, a.pipeLen * 1e3, "mm");
             const double tail = miata ? sp.tipLen : sp.throughLen + sp.openTailLen;
             req(miata ? "tailpipe against the solver" : "straight pipe's tail against the solver", std::fabs(a.openTail - float(tail)) < 0.004f, a.openTail * 1e3, "mm");
@@ -131,6 +131,7 @@ int main(int argc, char** argv) {          // lfa, miata or v4r: only the mesh t
             long worst = 0; const char* who = "";
             for (size_t k = 0; k < a.parts.size(); ++k) if (a.parts[k].group != gFloor && open[k] > worst) { worst = open[k]; who = a.parts[k].name.c_str(); }
             req("open edges in the worst part (8 or fewer)", worst <= 8, double(worst), who);
+            if (bike) { req("exhaust tubes: tightest bend, in tube radii", a.bendMargin > 1.15f, a.bendMargin, ""); req("  and least room between stretches of one tube", a.selfGap > 0, a.selfGap * 1e3, "mm"); }
             if (bike) { float gap, far; padGap(sp, gap, far); req("closing rockers clear their lobes by at least", gap > 0.05f, gap, "mm"); req("  and stay in touch with them, never further than", far < 0.20f, far, "mm"); }
             std::printf("  built in %.1f s, %.2f M triangles\n", sec, double(a.tris()) * 1e-6);
         }

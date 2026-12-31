@@ -144,7 +144,7 @@ void Scene::particles(const Snapshot& s, float dt, gfx::Frame& f) {
         if (rng_.uni() * (cold * flow * 70 + 90 * steam) < 90 * steam) {
             p.kind = 1; p.p = v3(lay_.vent); p.v = {0.1f * rng_.bi(), 1.4f + 0.5f * rng_.uni(), 0.3f * rng_.bi()}; p.life = 1.4f; p.size = 0.03f;
         } else {
-            p.kind = 0; p.p = v3(lay_.tip[int(rng_.next() % uint32_t(s.spec.outlets()))]); const float v = 0.6f + 2.4f * flow; p.v = {0.10f * rng_.bi(), 0.05f * rng_.bi(), 0.10f * rng_.bi()}; p.v += v3(lay_.out) * v; p.life = 1.8f + rng_.uni(); p.size = 0.030f;
+            p.kind = 0; p.p = v3(lay_.outlet(int(rng_.next() % uint32_t(s.spec.outlets())), s.spec.straightPipe)); const float v = 0.6f + 2.4f * flow; p.v = {0.10f * rng_.bi(), 0.05f * rng_.bi(), 0.10f * rng_.bi()}; p.v += v3(lay_.out) * v; p.life = 1.8f + rng_.uni(); p.size = 0.030f;
         }
         puffs_.push_back(p);
     }
@@ -168,7 +168,7 @@ void Scene::particles(const Snapshot& s, float dt, gfx::Frame& f) {
             for (int j = 0; j < 10; ++j) {
                 const float t = (float(j) + rng_.uni()) / 10, wob = 0.010f * t;
                 const Vec3 blue{0.10f, 0.24f, 0.95f}, hot{2.7f, 1.05f, 0.20f}, c = (blue * (1 - 0.7f * t) + hot * (t * (0.12f + 0.88f * raw))) * (k * (1.0f - 0.8f * t));
-                const Vec3 at = v3(lay_.tip[q]) + v3(lay_.out) * (L * flick * t - 0.012f) + Vec3{wob * rng_.bi(), wob * rng_.bi() + 0.02f * t * t * L / 0.15f, wob * rng_.bi()};
+                const Vec3 at = v3(lay_.outlet(q, s.spec.straightPipe)) + v3(lay_.out) * (L * flick * t - 0.012f) + Vec3{wob * rng_.bi(), wob * rng_.bi() + 0.02f * t * t * L / 0.15f, wob * rng_.bi()};
                 f.particles.push_back({{at.x, at.y, at.z, 0.034f * (1.0f + 0.5f * t - 1.1f * t * t)}, {c.x, c.y, c.z, -0.55f}});
             }
         }
@@ -314,7 +314,7 @@ void Scene::frame(const Snapshot& s, const ViewOptions& v, const Camera& cam, fl
     }
     for (int k = 0; k < 2; ++k) { const int b = k % d_.banks; const Vec3 u = d_.bank(b).Y; f.boreDir[k][0] = u.x; f.boreDir[k][1] = u.y; f.boreDir[k][2] = u.z; f.boreDir[k][3] = float(s.thermal.headC[b][std::min(2, d_.throws - 1)]); }
     f.tips = s.spec.outlets();
-    for (int k = 0; k < f.tips; ++k) f.tip[k] = v3(lay_.tip[k]) + v3(lay_.out) * 0.16f + Vec3{0, 0.02f, 0};
+    for (int k = 0; k < f.tips; ++k) f.tip[k] = v3(lay_.outlet(k, s.spec.straightPipe)) + v3(lay_.out) * 0.16f + Vec3{0, 0.02f, 0};
     f.haze = v.mode == 0 ? clampf((float(s.tipTemp) - 400) / 500, 0, 1) * clampf(float(s.metrics.airflow) / 0.15f, 0.05f, 1) : 0;
     switch (v.mode) {
         case 1: f.range[0] = 295; f.range[1] = v.section || v.xray ? 560.0f : 1100.0f; break;

@@ -19,12 +19,15 @@ struct RouterOptions {
     int points = 34, iterations = 2600;
     float gap = 0.004f;                                          // clearance between tubes, m
     float straight = 0.030f;                                     // straight lead at both ends, m
+    bool stiffEnds = false;                                      // the clamps hold as firmly as a long straight tube would: no crease where a short lead ends
     std::function<Vec3(Vec3, float)> push;                       // correction that moves a point of given radius out of solids
 };
 
 void route(std::vector<RoutedTube>& tubes, const RouterOptions& opt);
 float developedLength(const std::vector<Vec3>& p);
 float minimumBend(const std::vector<Vec3>& p);                   // tightest centreline radius
+float bendMargin(const RoutedTube& t);                           // tightest bend over the tube's radius: at 1 or less its inside folds
+float selfGap(const RoutedTube& t);                              // smallest surface-to-surface distance between stretches of one tube
 float minimumGap(const std::vector<RoutedTube>& tubes);          // smallest surface-to-surface distance, ignoring the ends
 
 }  // namespace geo

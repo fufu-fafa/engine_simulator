@@ -19,6 +19,7 @@ struct Layout {
     double floorY = -0.56;
     double rearAxleX = 0;             // LFA: from the published 2,605 mm wheelbase
     P3 tip[kMaxTips];                 // outlet centres; a stacked trio on the LFA
+    P3 openTip{0, 0, 0};              // Panigale: mouth of the straight pipe, further back than the silencer's outlets
     P3 out{-1, 0, 0};                 // the way the exhaust leaves them
     P3 snorkel[2];                    // intake mouths, right / left; the Miata has one
     P3 plenum, block;
@@ -29,6 +30,10 @@ struct Layout {
     double mufflerDepth = 0, mufflerHeight = 0;      // Panigale: of its silencer, which is as wide as the spec says
     P3 vent;                          // where steam escapes from the coolant tank
 
+    bool ownOpenTip = false;
+    // Where the gas of outlet k comes out, with the silencers fitted or without
+    P3 outlet(int k, bool straight) const { return straight && ownOpenTip ? openTip : tip[k]; }
+
     explicit Layout(const EngineSpec& s) {
         if (s.machine == Machine::V4r) {
             mufflerHeight = 0.104;
@@ -36,6 +41,8 @@ struct Layout {
             muffler = {0, -0.215, -0.295 - 0.5 * mufflerDepth};      // under the gearbox
             subMuffler = muffler;
             for (int k = 0; k < kMaxTips; ++k) tip[k] = {(k == 1 ? 1 : -1) * 0.38 * s.mufflerWidth, muffler.y + 0.012, muffler.z - 0.5 * mufflerDepth - 0.055};
+            ownOpenTip = true;
+            openTip = {-0.130, muffler.y + 0.030, muffler.z + 0.5 * mufflerDepth - 0.925 * (s.throughLen + s.openTailLen)};      // as far as its length reaches in a gentle bend
             out = {0, 0.10, -0.995};
             for (int k = 0; k < 2; ++k) snorkel[k] = {(k ? 1 : -1) * 0.110, 0.330, 0.640};       // in the nose, right / left
             plenum = {0, 0.400, 0.020};

@@ -285,7 +285,8 @@ double staticTest(const EngineSpec& car, double rpm) {
     Acoustics ac(car, e->rate);
     ac.room = 0;
     const Layout L(car);
-    Listener l; l.pos = {L.tip[0].x - 0.354, L.tip[0].y, L.tip[0].z - 0.354};
+    const P3 mouth = L.outlet(0, car.straightPipe);
+    Listener l; l.pos = {mouth.x - 0.354, mouth.y, mouth.z - 0.354};
     ac.setListener(l);
     e->ctl.ignition = true;
     for (double& o : e->om) o = rpm * kRpm;

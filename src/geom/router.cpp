@@ -103,7 +103,11 @@ void route(std::vector<RoutedTube>& T, const RouterOptions& o) {
             // averaging would act like a stretched string and kink there.
             for (int m : {4, 2, 1}) {
                 std::vector<Vec3> lap(static_cast<size_t>(n));
-                for (int k = m; k < n - m; ++k) lap[size_t(k)] = (q.p[size_t(k - m)] + q.p[size_t(k + m)]) * 0.5f - q.p[size_t(k)];
+                if (o.stiffEnds) {
+                    const float seg = q.length * step0;
+                    const auto at = [&](int k) { return k < 0 ? q.p0 + q.d0 * (seg * float(k)) : k >= n ? q.p1 + q.d1 * (seg * float(k - n + 1)) : q.p[size_t(k)]; };
+                    for (int k = 0; k < n; ++k) lap[size_t(k)] = (at(k - m) + at(k + m)) * 0.5f - q.p[size_t(k)];
+                } else for (int k = m; k < n - m; ++k) lap[size_t(k)] = (q.p[size_t(k - m)] + q.p[size_t(k + m)]) * 0.5f - q.p[size_t(k)];
                 for (int k = l + 1; k < n - 1 - l; ++k) {
                     Vec3 g = -lap[size_t(k)];
                     if (k - m >= 0) g += lap[size_t(k - m)] * 0.5f;
@@ -129,6 +133,20 @@ float minimumBend(const std::vector<Vec3>& p) {
         const Vec3 a = p[k - 2], b = p[k], c = p[k + 2];
         const float A = length(cross(b - a, c - a));      // twice the triangle area
         if (A > 1e-9f) m = std::min(m, length(b - a) * length(c - b) * length(a - c) / (2 * A));
+    }
+    return m;
+}
+
+float bendMargin(const RoutedTube& t) { return minimumBend(t.p) / t.radius; }
+
+float selfGap(const RoutedTube& t) {
+    float m = 1e9f;
+    for (size_t i = 0; i < t.p.size(); ++i) {
+        float along = 0;
+        for (size_t j = i + 1; j < t.p.size(); ++j) {
+            along += length(t.p[j] - t.p[j - 1]);
+            if (along > kPiF * 1.2f * t.radius) m = std::min(m, length(t.p[i] - t.p[j]) - 2 * t.radius);      // further on than half a turn as tight as can be
+        }
     }
     return m;
 }
