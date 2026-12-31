@@ -43,7 +43,11 @@ struct EcuMap {
     double camRpm[9], inCam[9], exCam[9];           // full-load lobe centres, crank degrees
     double richRpm;                                 // above this speed extra fuel cools the exhaust
     double idleAir, idleLearn;                      // how far the plates have to open to idle, and how fast that may be learned, against the LFA's ten
-    double idleEager = 1.0;                         // how hard they go after the idle speed, in proportion to that
+    double idleEager = 1.0;                         // how hard they go after the idle speed, in proportion to that. In the cold always at full measure
+    double startAir = 0.0;                          // further opening just after a start in the cold, gone again a few seconds later
+    bool idleBest = false;                          // idle control advances no spark past its best, where still more would cost torque instead of adding any
+    bool idleApart = false;                         // the air at idle, where old gas takes much of the room, is learned apart from the rest, and only from
+                                                    // cylinders that burned: coasting without fuel they fill with fresh air alone
 };
 extern const EcuMap kLfaMap, kMiataMap, kV4rMap, kS1000rrMap;    // in ecu.cpp
 

@@ -73,7 +73,9 @@ const EcuMap kS1000rrMap = {
     {500, 1500, 3000, 5000, 7500, 10000, 12000, 13500, 15000}, {8, 14, 22, 32, 40, 43, 45, 47, 49},
     // Neither camshaft can be turned against the crank; the phasers that this table steers are not there
     {1000, 3000, 5000, 7000, 9000, 11000, 13000, 14000, 15000}, {101, 101, 101, 101, 101, 101, 101, 101, 101}, {109, 109, 109, 109, 109, 109, 109, 109, 109},
-    12500, 0.80, 0.60, 0.25};      // much air for a late spark and for thick oil; and with so little flywheel, gone after any harder the speed hunts
+    // Much air for a late spark and for thick oil; and with so little flywheel, gone after any harder the speed hunts. In the
+    // cold there is little old gas about to slow the burning: a spark as early as the warm engine likes would hold the crank back
+    12500, 0.80, 0.60, 0.25, 0.04, true, true};
 
 double Ecu::plateArea(double open) {
     // Butterfly in a round bore: closed at 7 degrees, shaft and plate block part of the bore when open.
@@ -115,7 +117,7 @@ double Ecu::plannedFuel(const Engine& e, int c) const {
         const double plate = 1.5 * clampv(move, 0.0, t / 0.085) * std::min(1.0, 2500.0 / rpm);
         ahead = manifold + clampv(std::max(manifoldRate * std::min(t, 0.05), plate), -0.25, std::max(0.0, 1.0 - manifold));
     }
-    double air = full * airMap(map, ahead, rpm) * airLearn[c];
+    double air = full * airMap(map, ahead, rpm) * (map.idleApart ? lerpv(airLearn[c], airLearnIdle[c], nearIdle(ahead)) : airLearn[c]);
     if (cranking > 0) air = 0.85 * full * std::min(1.0, airMap(map, ahead, 700) + 0.35);
     const double cold = clampv((330.0 - e.thermal.head[c]) / 60.0, 0.0, 1.0);
     const double want = air / (kAFs * lambdaTarget) * lambdaTrim[e.cyl[c].bank];
@@ -145,10 +147,12 @@ void Ecu::onCycle(Engine& e, int i) {
         strideClimb = (strideRpm - whole / before) / (0.5 * (now + before));
     }
     // (Air left over from a misfire brings its fuel with it: nothing to be learned from that)
-    if (running && std::fabs(throttleCmd - throttle) < 0.004 && std::fabs(rpmRate) < 1500 * e.spec.jitter && L.air > 0 && !(L.misfire && e.spec.map->byPressure)) {
+    if (running && std::fabs(throttleCmd - throttle) < 0.004 && std::fabs(rpmRate) < 1500 * e.spec.jitter && L.air > 0 && !(L.misfire && (e.spec.map->byPressure || e.spec.map->idleApart))) {
         const double full = e.ctl.pAmb / (kRAir * e.ctl.Tamb) * e.spec.sweptVol();
-        airLearn[i] += 0.12 * (clampv(L.air / (full * airMap(*e.spec.map, e.spec.map->byPressure ? manifold : throttle, e.rpm())), 0.6, 1.6) - airLearn[i]);
+        double& learned = e.spec.map->idleApart && nearIdle(throttle) > 0.5 ? airLearnIdle[i] : airLearn[i];
+        learned += 0.12 * (clampv(L.air / (full * airMap(*e.spec.map, e.spec.map->byPressure ? manifold : throttle, e.rpm())), 0.6, 1.6) - learned);
     }
+    bestSpark[i] = !L.misfire && L.ca50 != 0 ? spark[i] + L.ca50 - 8.0 : 60.0;
     if (L.knock) knockRetard[i] = std::min(14.0, knockRetard[i] + 1.6);
     else knockRetard[i] = std::max(0.0, knockRetard[i] - 0.035);
     // Hold combustion phasing: 50 % burned near 8 degrees after TDC gives best torque.
@@ -168,7 +172,7 @@ void Ecu::step(Engine& e, double dt) {
     const EngineSpec& s = e.spec;
     const EcuMap& map = *s.map;
     const double rpm = Ecu::speed(e), Tc = e.thermal.mixT, idleAir = map.idleAir;
-    const double cold = clampv((345.0 - Tc) / 55.0, 0.0, 1.0);
+    const double cold = clampv((345.0 - Tc) / 55.0, 0.0, 1.0), frost = clampv((295.0 - Tc) / 25.0, 0.0, 1.0);
     running = u.ignition && rpm > 520;
     cranking = u.starter && rpm < 520 ? 1 : 0;
     crankTime = cranking ? crankTime + dt : 0.0;
@@ -202,6 +206,8 @@ void Ecu::step(Engine& e, double dt) {
     const bool starved = map.byPressure && manifold < (overrun ? 0.215 : 0.195), coast = closed || starved;
     if (coast && rpm > resume + 450 && sinceStart > 1.0) overrun = true;
     if (!coast || rpm < resume) overrun = false;
+    // Changing down with the clutch open and the throttle shut there is no torque to cut, and an engine on its way to idle needs its fuel
+    if (map.idleApart && closed && e.car.clutch < 0.05) torqueCut = 1.0;
     fuelCut = limiter || overrun || torqueCut < 0.05;
 
     // --- Throttles --------------------------------------------------------------------------------
@@ -225,8 +231,10 @@ void Ecu::step(Engine& e, double dt) {
     // Thick oil needs air of its own: feed-forward from the viscosity on the cylinder walls.
     const double thick = 0.052 * std::min(1.0, std::sqrt(e.thermal.viscosity(e.thermal.liner[s.cylinders / 2 - 1]) / 2.4)) - 0.004;
     // Few cylinders make the revs ripple. Well above idle that is no business of the throttle's.
-    const double hold = (map.byPressure ? idleAir * clampv((idleTarget + 900.0 - rpm) / 400.0, 0.0, 1.0) : idleAir) * map.idleEager;
-    const double idleOpen = clampv(idleAir * std::max(0.0, thick) + idleTrim + idleLoan + bite + hold * 2.6e-5 * clampv(err, map.byPressure ? -25.0 : -110.0, 700.0) - hold * 3.0e-6 * clampv(rpmRate, -2000.0, 2000.0), 0.0, 0.25);
+    const double hold = (map.byPressure ? idleAir * clampv((idleTarget + 900.0 - rpm) / 400.0, 0.0, 1.0) : idleAir) * lerpv(map.idleEager, 1.0, frost);
+    // The first turns fire on what the cylinders drew in while standing still. After that thick oil brakes harder than they can pull
+    const double afterStart = map.startAir * frost * std::exp(-sinceStart);
+    const double idleOpen = clampv(idleAir * (std::max(0.0, thick) + afterStart) + idleTrim + idleLoan + bite + hold * 2.6e-5 * clampv(err, map.byPressure ? -25.0 : -110.0, 700.0) - hold * 3.0e-6 * clampv(rpmRate, -2000.0, 2000.0), 0.0, 0.25);
     const double pedal = clampv(u.pedal, 0.0, 1.0);
     double cmd = cranking || (sinceStart < 0.12 && running) ? idleAir * (0.055 + 0.05 * cold) : idleOpen;
     cmd = std::max(cmd, idleOpen + (1.0 - idleOpen) * std::pow(pedal, 1.75));
@@ -272,6 +280,7 @@ void Ecu::step(Engine& e, double dt) {
             // The air already in a plenum cannot be taken back: a late spark is all that keeps it from running the revs up
             const double late = map.byPressure ? 0.15 * clampv(err + 60.0, -300.0, 0.0) : 0.0;
             a = clampv(a + 0.045 * clampv(err, -300.0, 300.0) - 0.0035 * clampv(rpmRate, -3000.0, 3000.0) + late, late < 0 ? -12.0 : 0.0, 42.0);
+            if (map.idleBest) a = std::min(a, std::max(bestSpark[i], 0.0));
         }
         if (cranking) a = clampv(-3.0 + 0.045 * (rpm - 80.0), -3.0, 10.0);       // at cranking speed the charge burns within a few degrees
         else if (s.jitter > 1.0 && rpm < s.kickRpm) a = std::min(a, std::max(-3.0, 0.024 * (rpm - 550.0)));                                     // a crank this light would be thrown back at any speed near this

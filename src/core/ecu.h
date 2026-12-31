@@ -41,7 +41,10 @@ struct Ecu {
     static double airMap(const EcuMap& m, double load, double rpm);
     static double airMap(double open, double rpm) { return airMap(kLfaMap, open, rpm); }
     double airLearn[kMaxCyl];                   // slow per-cylinder correction of the map
-    Ecu() { for (double& a : airLearn) a = 1.0; }
+    double airLearnIdle[kMaxCyl];               // the same with the throttles all but closed, where the map has it learned apart
+    static double nearIdle(double open) { return clampv((0.020 - open) / 0.010, 0.0, 1.0); }       // which of the two counts, 1 = the latter
+    double bestSpark[kMaxCyl];                  // the advance that would have served each cylinder's last burn best, degrees before TDC
+    Ecu() { for (double& a : airLearn) a = 1.0; for (double& a : airLearnIdle) a = 1.0; for (double& b : bestSpark) b = 60.0; }
 };
 
 }  // namespace v10
