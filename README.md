@@ -2,8 +2,9 @@
 
 A real-time simulation of a 4.8-litre, 72-degree V10 built to the published specification of the Lexus LFA's
 1LR-GUE, with its intake, exhaust, cooling, oil and drivetrain. A second program, `k24sim`, does the same for a Mazda
-Miata with a Honda K24 in it, after a [track car that really was built](#the-miata), and a third, `v4rsim`, for the desmodromic V4 of
-the [Ducati Panigale V4 R](#the-panigale). Written in C++20. The 3D model, the physics
+Miata with a Honda K24 in it, after a [track car that really was built](#the-miata), a third, `v4rsim`, for the desmodromic V4 of
+the [Ducati Panigale V4 R](#the-panigale), and a fourth, `s1000rrsim`, for the in-line four with ShiftCam of the
+[BMW S 1000 RR](#the-s-1000-rr). Written in C++20. The 3D model, the physics
 and the sound are all generated from one table of dimensions for each machine ([src/core/spec.h](src/core/spec.h)): there are
 no meshes, textures or recordings in this repository.
 
@@ -18,6 +19,7 @@ cmake --build build -j
 ./build/v10sim      # the V10
 ./build/k24sim      # the Miata
 ./build/v4rsim      # the Panigale V4 R
+./build/s1000rrsim  # the S 1000 RR
 ```
 
 Press **E** to start the engine and hold **Space** for full throttle. **?** lists every key. `--no-audio` runs it silently.
@@ -39,6 +41,9 @@ Things worth trying:
 - In `v4rsim`, *X-ray* at 1/200 shows the two rockers of every valve: one pushes it open, the other, riding on a lobe of its
   own, pulls it shut. There are no valve springs. Raise the rev limiter to 18,000 and no valve floats.
 - Its *Road*: hold the brake, open the throttle, let go. The electronics hold the front wheel down.
+- In `s1000rrsim`, *ShiftCam* at 1/200: hold it at 8,800 rpm on the *Dyno*, full throttle, then raise the speed past 9,000. Two sleeves
+  jump along the intake camshaft and put the sharp lobes over the valves; 500 rpm later the funnels lift off the throttles. *Build* moves
+  either changeover.
 
 ## What is simulated
 
@@ -65,6 +70,13 @@ The Panigale has 29 pipes and chambers (228 cells) and five masses. What is its 
 - **Movable intake horns** that lengthen the four trumpets by 55 mm until they are raised, leaving a gap for the air.
 - **A motorcycle around it**: weight moves to the rear wheel with acceleration and with the wind, wheelie control, a
   quick-shifter, 500 rpm more in sixth gear, and ram air from the nose.
+
+The S 1000 RR has 29 pipes and chambers (233 cells) and seven masses. It shares the Panigale's air path and motorcycle, and adds:
+
+- **ShiftCam.** Every intake valve has two lobes side by side, a mild one for partial load and a sharp one from 9,000 rpm up. Each
+  cylinder changes over while its valves are shut, as the sleeve on the camshaft can only move then.
+- **Valve springs**, unlike the Ducati: with the limiter raised far enough its valves do float.
+- **A silencer of two chambers under the gearbox and a small packed one at the end** of the pipe behind it.
 
 ## How close is it?
 
@@ -203,6 +215,45 @@ There is no recording of it here to compare with. The tests ask for what the fir
 exhausts meet, engine order 2, the note of an even-firing four, all but cancels, and order 1, the beat of a twin, leads.
 The rattle of the dry clutch is missing.
 
+### The S 1000 RR
+
+The motorcycle is the S 1000 RR of 2019 (K67), the first with ShiftCam. BMW's manual and data sheet give bore, stroke, compression, valves,
+throttles, idle, rev limit and every gear by its teeth. Cycle News adds that the cylinders lean 32 degrees ahead, that the rods are 4 mm
+shorter than before and that the funnels move at 9,500 rpm; MCNews has the cam change over at 9,000.
+
+| | Published | Simulated |
+| --- | --- | --- |
+| Power at 13,500 rpm | 152 kW (207 hp) | 150 kW |
+| Peak torque | 113 N m at 11,000 rpm | 114 N m at 9,400 rpm |
+| From 5,500 to 14,500 rpm | at least 100 N m | at least 96 N m |
+| At the rear wheel, Cycle World's dynamometer | 136 kW at 13,580 rpm | 134 kW |
+| Top speed without its limiter, timed by MotoStatz | 197 mph (318 km/h) | 311 km/h |
+| Quarter mile, likewise | 10.1 s at 156 mph (251 km/h) | 9.7 s at 251 km/h |
+| 0 to 200 km/h, likewise | 6.55 s | 6.3 s |
+| Noise at 5,500 rpm, half a metre from the outlet, by Bennetts | 93 dB(A) | 96 dB(A) |
+| The same with a racing exhaust that keeps its silencer | 108 dB(A) | 120 dB(A) with no silencer at all |
+
+The first three rows are not predictions. Nobody publishes the lift and duration of the lobes, the ports, or the lengths and bores of
+funnels and exhaust, so they were fitted to them, within what can be laid out under the engine. The lobes had to stay near those of the engine
+before, which tuners have measured. The share that reaches the rear wheel comes from the two dynamometer figures themselves. What was not
+fitted:
+
+- **ShiftCam earns its keep.** At 6,000 rpm the mild lobes give 11 N m more than the sharp ones would, at 13,000 rpm the sharp ones
+  19 N m more than the mild ones.
+- **The noise** of the stock exhaust.
+- **The straight pipe** adds nothing at the top: 152 kW and 117 N m. Bennetts found "almost identical" peak power and 3.5 % more torque with a
+  complete Akrapovic system.
+- **The speed at the end of the quarter mile**, which goes by power and drag. The time is better than a rider's, as the simulated one lets the clutch in perfectly.
+
+Where it strays: torque at 5,500 rpm is 96 N m where BMW promises 100, and it dips by some 10 N m just after the funnels lift at 9,500 rpm: the
+speed is BMW's, but the lengths they change between are not known. The highest torque so comes just before that dip; at 11,000 rpm it is
+112 N m. The power curve is flat from 13,500 rpm to the limiter and highest near 14,400. Top speed is 2 % short: it runs into the rev limiter
+in sixth, and its tyre does not grow with speed as a real one does.
+
+The real motorcycle stops at 299 km/h by agreement among the makers; this one does not. Where the catalysts sit, how the exhaust runs,
+what the gearbox and the castings look like inside and how the camshaft's sleeves are divided is not published: they are drawn to
+fit around the known layout. There is no recording of it here to compare its sound with.
+
 Known simplifications: gas flow is one-dimensional, so there is no swirl or tumble field; each cylinder has two gas
 zones, not a resolved flame; metal temperatures are lumped except along the exhaust; the castings are
 original shapes drawn around the published layout, not measurements of the real parts. The firing order
@@ -217,17 +268,18 @@ src/core     physics, no graphics dependency
 src/geom     procedural geometry: signed-distance castings, sweeps, pipe routing
 src/render   OpenGL 4.1 renderer
 src/app      window, panels, simulation thread, audio
-tools        dyno, cam and throttle calibration, parameter fitting, WAV and screenshot rendering; -car miata or -car v4r for the others
+tools        dyno, cam and throttle calibration, parameter fitting, WAV and screenshot rendering; -car miata, v4r or s1000rr for the others
 tests        solver, engine, geometry, sound and robustness checks
 ```
 
-A fourth engine would need: a function like `miataK24()` in `src/core/spec.h` with its dimensions; an `EcuMap` in
+A fifth engine would need: a function like `miataK24()` in `src/core/spec.h` with its dimensions; an `EcuMap` in
 `src/core/ecu.cpp`, filled in with `tools/calibrate` (cam timing) and `tools/airmap` (air); a branch in
 `Engine::build` if its pipes are laid out differently, and one in `src/core/layout.h` for where things are; the castings and
 pipes in `src/geom`, where crank, pistons, valve gear and chains already follow the spec; and a program of its own in
-`CMakeLists.txt`, three lines like those of `k24sim`.
+`CMakeLists.txt`, three lines like those of `k24sim`. Another motorcycle can share a good deal: the gas network of the two there are, and
+`src/geom/bike.h` with intake, gearbox, chain and radiator.
 
-On an M1 MacBook Air the full solver takes about 70 % of one core at 60 frames a second, the Miata's and the Panigale's about half of that. If the processor becomes too
+On an M1 MacBook Air the full solver takes about 70 % of one core at 60 frames a second, those of the Miata and the motorcycles about half of that. If the processor becomes too
 busy or too hot to keep up, the solver drops to 32,000 steps a second in mid-run, carrying the whole state over
 (*Solver* in the left panel). Torque stays within about 1 %.
 
@@ -268,5 +320,17 @@ The Panigale: [Ducati's brochure for the 2019 V4 R](https://assets.ctfassets.net
 [ducatiforum.com](https://ducatiforum.com/t/v4-noise-level.31257/). Some of these were read only as a
 search engine quotes them.
 
+The S 1000 RR: [BMW's rider's manual, May 2020](https://manuals.bmw-motorrad.com/manuals/BA-Extern/IN/BA-INTERNET-COM/PDF/S_0E21_RM_0520_01.pdf)
+(technical data, gears by their teeth, idle, launch control); BMW's data sheet and press text at
+[motorcyclespecs.co.za](https://www.motorcyclespecs.co.za/model/bmw/bmw-s1000rr-19.html), [moto-data.net](https://www.moto-data.net/bmw/s-1000rr-2019) and
+[MCNews](https://www.mcnews.com.au/2019-bmw-s-1000-rr/);
+[Cycle News](https://www.cyclenews.com/2019/04/article/2019-bmw-s-1000-rr-first-review/) (lean, rods, crank, chain, funnels, exhaust, weight distribution) and
+[MCNews](https://www.mcnews.com.au/2019-bmw-s-1000-rr-review-motorcycle-test/) (ShiftCam) on its launch; [AMCN on ShiftCam](https://amcn.com.au/?p=45635);
+[Cycle World's dynamometer run](https://www.cycleworld.com/how-much-power-does-2020-bmw-s-1000-rr-make);
+[MotoStatz's timed runs](https://motostatz.com/19bmw-s1000rr-acceleration/);
+[Bennetts' tests](https://www.bennetts.co.uk/bikesocial/reviews/bikes/long-term-test-bikes/bmw-long-term-test-bikes/2019-bmw-s1000rr-performance-testing) (noise, open exhaust).
+Of the engine before it: [rods](https://www.ebay.co.uk/itm/404441456133) as sold for it, its camshafts at [Urge Designs](https://urgedesigns.com/jrrk-camshafts/)
+and [s1000rrforum.com](https://www.s1000rrforum.com/threads/cam-specs-for-s1000rr.8134/), these three only as a search engine quotes them.
+
 Third-party code, each under its own licence in `third_party/`: Dear ImGui, meshoptimizer, stb_image_write.
-Not affiliated with Toyota, Lexus, Yamaha, Honda, Ducati or anyone else named here.
+Not affiliated with Toyota, Lexus, Yamaha, Honda, Ducati, BMW or anyone else named here.

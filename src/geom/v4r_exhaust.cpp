@@ -15,31 +15,6 @@ namespace {
 
 constexpr float kInHead = 0.075f, kWall = 0.0012f;
 
-Mesh bead(float r, float t = 0.0013f) { return ring(r + 0.0002f, t, 40, 8).paint(kStainless); }
-
-// Two tubes side by side melting into one along ax
-Mesh merge(Vec3 p, Vec3 q, float rIn, Vec3 hub, Vec3 ax, float rOut, float len) {
-    Sdf f(kStainless, kStainless);
-    const auto bundle = [&](Sdf::Mode m, float in) {
-        f.begin();
-        for (const Vec3& e : {p, q}) f.capsule(Sdf::Add, e - ax * (in > 0 ? 0.02f : 0.0f), hub + ax * (len * 0.80f) + (e - hub) * 0.14f, rIn + 0.0006f - in, rOut * 0.90f - in, in > 0 ? 0.0f : 0.007f);
-        f.capsule(Sdf::Add, hub + ax * (len * 0.62f), hub + ax * (len + 0.03f), rOut + 0.0026f - in, rOut + 0.0002f - in, 0.010f);
-        f.end(m);
-    };
-    bundle(Sdf::Add, 0);
-    const Vec3 apart = normalize(q - p);
-    const float gap = 0.5f * length(q - p), R = rIn + 0.0020f;
-    std::vector<Vec2> rim;
-    for (int k = 0; k <= 20; ++k) { const float g = -kPiF / 2 + kPiF * float(k) / 20; rim.push_back({gap + R * std::cos(g), R * std::sin(g)}); }
-    for (int k = 0; k <= 20; ++k) { const float g = kPiF / 2 + kPiF * float(k) / 20; rim.push_back({-gap + R * std::cos(g), R * std::sin(g)}); }
-    f.prism(Sdf::Add, Xform{apart, cross(ax, apart), ax, hub + ax * 0.006f}, rim, 0.014f, 0.0015f, 0.006f);      // a collar around both, solid between them
-    bundle(Sdf::Sub, 0.0019f);
-    f.half(Sdf::And, -ax, -dot(ax, hub)).half(Sdf::And, ax, dot(ax, hub) + len);
-    Mesh m = meshSdf(f, {0.0015f, 0.00010f, 28, 0.0009f, false});
-    for (auto& v : m.v) v.u = dot(v.p - hub, ax);
-    return m;
-}
-
 // Keeps the pipes out of crankcase, gearbox and sump, and off the ground
 Vec3 clear(const V4rLines& l, Vec3 p, float r) {
     Vec3 out;
@@ -58,34 +33,6 @@ Vec3 clear(const V4rLines& l, Vec3 p, float r) {
     }
     if (p.y < -0.2750f + r) out.y += -0.2750f + r - p.y;
     return out * 0.7f;
-}
-
-// A tube along a clamped cubic B-spline over its two ends, a lead of the given length at either and three points between
-// them. Those are moved away from the straight line between the ends, or towards it, until the length is right
-void bendAlong(RoutedTube& q, float leadIn, const Vec3 (&via)[3], float leadOut, int points) {
-    const auto curve = [&](float f) {
-        std::vector<Vec3> c{q.p0, q.p0 + q.d0 * leadIn};
-        for (int k = 0; k < 3; ++k) { const Vec3 m = lerp(q.p0, q.p1, 0.25f * float(k + 1)); c.push_back(m + (via[k] - m) * f); }
-        c.push_back(q.p1 - q.d1 * leadOut); c.push_back(q.p1);
-        const int spans = int(c.size()) - 3;
-        const auto knot = [&](int k) { return clampf(float(k - 3), 0, float(spans)); };
-        std::vector<Vec3> p;
-        for (int k = 0; k <= 160; ++k) {                    // de Boor
-            const float u = float(spans) * float(k) / 160;
-            const int j = 3 + std::min(spans - 1, int(u));
-            Vec3 d[4];
-            for (int i = 0; i < 4; ++i) d[i] = c[size_t(j - 3 + i)];
-            for (int r = 1; r < 4; ++r) for (int i = 3; i >= r; --i) { const float a = knot(i + j - 3); d[i] = lerp(d[i - 1], d[i], (u - a) / (knot(i + 1 + j - r) - a)); }
-            p.push_back(d[3]);
-        }
-        return p;
-    };
-    float lo = 0.6f, hi = 1.6f;
-    for (int k = 0; k < 22; ++k) { const float m = 0.5f * (lo + hi); (developedLength(curve(m)) < q.length ? lo : hi) = m; }
-    const Path even = makePath(curve(0.5f * (lo + hi)), 0.002f);
-    q.p.clear();
-    for (int k = 0; k < points; ++k) q.p.push_back(even.frame(even.len * float(k) / float(points - 1)).T);
-    q.p.front() = q.p0; q.p.back() = q.p1;
 }
 
 }  // namespace
@@ -144,7 +91,7 @@ void buildV4rExhaust(BuildContext& c) {
     const Vec3 back{0, 0, -1}, end{0, float(L.muffler.y), z0}, last = end - back * pipe;
     std::vector<RoutedTube> S(2);
     for (int b = 0; b < 2; ++b) {
-        Mesh m = merge(T[size_t(b)].p1, T[size_t(2 + b)].p1, r1, hub[b], down[b], rs, cone);
+        Mesh m = mergeTwo(T[size_t(b)].p1, T[size_t(2 + b)].p1, r1, hub[b], down[b], rs, cone);
         m.bind(kFieldGas, c.cells(e.iSecondary[b], 0, cone, 0, cone));
         merges.append(m);
         RoutedTube& q = S[size_t(b)];
@@ -178,7 +125,7 @@ void buildV4rExhaust(BuildContext& c) {
         const Xform f = path.frame(std::max(0.030f, c0 - 0.045f)); const Vec3 n = normalize(Vec3{-0.8f, b ? -0.2f : 0.25f, b ? -0.5f : 0.5f} - f.Y * dot(Vec3{-0.8f, b ? -0.2f : 0.25f, b ? -0.5f : 0.5f}, f.Y));      // oxygen sensor ahead of the catalyst
         studs.append(lathe({{0, 0}, {0.0082f, 0}, {0.0082f, 0.006f}, {0.0060f, 0.007f}, {0.0060f, 0.030f}, {0.0040f, 0.034f}, {0.0040f, 0.043f}, {0, 0.043f}}, 20).paint(kSteel), alignY(f.T + n * (rs - 0.001f), n));
     }
-    Mesh col = merge(S[0].p1, S[1].p1, rs, last, back, rp, lc);
+    Mesh col = mergeTwo(S[0].p1, S[1].p1, rs, last, back, rp, lc);
     col.bind(kFieldGas, c.cells(e.iExh[0], 0, lc, 0, lc));
     merges.append(col);
     const Path common = makePath({last + back * lc, end}, 0.004f);

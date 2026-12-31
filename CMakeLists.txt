@@ -31,7 +31,9 @@ file(GLOB MESHOPT third_party/meshoptimizer/*.cpp)
 add_library(v10geom STATIC src/geom/mesh.cpp src/geom/sdf.cpp src/geom/assembly.cpp src/geom/router.cpp src/geom/fittings.cpp
   src/geom/parts_block.cpp src/geom/parts_rotating.cpp src/geom/parts_intake.cpp src/geom/parts_exhaust.cpp src/geom/parts_systems.cpp
   src/geom/miata_block.cpp src/geom/miata_intake.cpp src/geom/miata_exhaust.cpp src/geom/miata_systems.cpp
-  src/geom/v4r_block.cpp src/geom/v4r_rotating.cpp src/geom/v4r_intake.cpp src/geom/v4r_exhaust.cpp src/geom/v4r_systems.cpp ${MESHOPT})
+  src/geom/v4r_block.cpp src/geom/v4r_rotating.cpp src/geom/v4r_exhaust.cpp src/geom/v4r_systems.cpp
+  src/geom/bike.cpp src/geom/bike_intake.cpp
+  src/geom/s1000rr_block.cpp src/geom/s1000rr_rotating.cpp src/geom/s1000rr_exhaust.cpp src/geom/s1000rr_systems.cpp ${MESHOPT})
 target_include_directories(v10geom PUBLIC src)
 target_link_libraries(v10geom PUBLIC v10core Threads::Threads)
 
@@ -56,6 +58,9 @@ target_link_libraries(k24sim window)
 add_executable(v4rsim src/app/main.cpp)
 target_compile_definitions(v4rsim PRIVATE SIM_CAR=V4r)
 target_link_libraries(v4rsim window)
+add_executable(s1000rrsim src/app/main.cpp)
+target_compile_definitions(s1000rrsim PRIVATE SIM_CAR=S1000rr)
+target_link_libraries(s1000rrsim window)
 add_executable(shot tools/shot.cpp)
 target_link_libraries(shot v10app)
 
@@ -81,6 +86,8 @@ add_executable(test_miata tests/test_miata.cpp)
 target_link_libraries(test_miata v10core Threads::Threads)
 add_executable(test_v4r tests/test_v4r.cpp)
 target_link_libraries(test_v4r v10core Threads::Threads)
+add_executable(test_s1000rr tests/test_s1000rr.cpp)
+target_link_libraries(test_s1000rr v10core Threads::Threads)
 add_executable(test_extremes tests/test_extremes.cpp)
 target_link_libraries(test_extremes v10core Threads::Threads)
 add_executable(test_sound tests/test_sound.cpp)
@@ -91,8 +98,9 @@ add_test(NAME gas COMMAND test_gas)
 add_test(NAME engine COMMAND test_engine)
 add_test(NAME miata COMMAND test_miata)
 add_test(NAME v4r COMMAND test_v4r)
+add_test(NAME s1000rr COMMAND test_s1000rr)
 # One machine at a time, so that ctest -j can run them side by side
-foreach(car lfa miata v4r)
+foreach(car lfa miata v4r s1000rr)
   add_test(NAME geometry_${car} COMMAND test_geom ${car})
   add_test(NAME extremes_${car} COMMAND test_extremes ${car})
   add_test(NAME sound_${car} COMMAND test_sound ${car})

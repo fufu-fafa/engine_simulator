@@ -27,7 +27,7 @@ struct Ecu {
     double sinceStart = 0, crankTime = 0;       // seconds running, seconds on the starter
     double rpmPrev = 0, rpmRate = 0, trend = 0; // rpm, rpm/s, and the same averaged over the firing pulses
     double strideAt = 0, strideRpm = 0, strideClimb = 0;       // the crank timed from firing to firing: s, rpm, rpm/s
-    double fired[9]{};                          // s: the last firings, latest first, for an engine that fires unevenly
+    double fired[9]{};                          // s: the last firings, latest first, for a crank that every bang jerks along
     double limiterBand = 160;                   // rpm below the limit at which the fuel returns
     int cranking = 0;
 

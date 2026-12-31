@@ -54,7 +54,7 @@ static void padGap(const v10::EngineSpec& s, float& lo, float& hi) {
     }
 }
 
-int main(int argc, char** argv) {          // lfa, miata or v4r: only the mesh toolkit and that machine
+int main(int argc, char** argv) {          // lfa, miata, v4r or s1000rr: only the mesh toolkit and that machine
     const std::string only = argc > 1 ? argv[1] : "";
     const float r = 0.04f, h = 0.1f;
     check("cylinder", cylinder(r, h, 96), kPiF * r * r * h, 0.01);
@@ -81,16 +81,18 @@ int main(int argc, char** argv) {          // lfa, miata or v4r: only the mesh t
     std::printf("  meshed in %.0f ms, %d of %zu vertices machined\n", ms, cut, m.v.size());
     {   // The generated machines: equal-length manifolds, clear routing, and a different engine from the same code
         auto req = [](const char* n, bool ok, double v, const char* u) { if (!ok) ++fails; std::printf("  %s %-44s %.4g %s\n", ok ? "PASS" : "FAIL", n, v, u); };
-        const char* title[7] = {"Generated engine", "Generated variant: 90 degrees, 92 x 75.2 mm, 660 mm primaries", "Miata", "Miata, variant: 90 x 106 mm, header 520 + 480 mm, runners 200 mm, plenum 1.6 litres", "Miata, variant: 84 x 80 mm, header 420 + 345 mm, runners 330 mm, plenum 5 litres",
-                                "Panigale V4 R", "Panigale V4 R, variant: 80 x 53.5 mm, header 425 + 465 mm, horns 70 mm"};
-        for (int variant = 0; variant < 7; ++variant) {
-            const bool bike = variant > 4, miata = variant > 1 && !bike;
-            if (!only.empty() && only != (bike ? "v4r" : miata ? "miata" : "lfa")) continue;
-            v10::EngineSpec sp = bike ? v10::panigaleV4R() : miata ? v10::miataK24() : v10::EngineSpec{};
+        const char* title[9] = {"Generated engine", "Generated variant: 90 degrees, 92 x 75.2 mm, 660 mm primaries", "Miata", "Miata, variant: 90 x 106 mm, header 520 + 480 mm, runners 200 mm, plenum 1.6 litres", "Miata, variant: 84 x 80 mm, header 420 + 345 mm, runners 330 mm, plenum 5 litres",
+                                "Panigale V4 R", "Panigale V4 R, variant: 80 x 53.5 mm, header 425 + 465 mm, horns 70 mm",
+                                "S 1000 RR", "S 1000 RR, variant: 78 x 54 mm, header 425 + 320 mm, funnels 60 mm"};
+        for (int variant = 0; variant < 9; ++variant) {
+            const bool bmw = variant > 6, bike = variant > 4, miata = variant > 1 && !bike;
+            if (!only.empty() && only != (bmw ? "s1000rr" : bike ? "v4r" : miata ? "miata" : "lfa")) continue;
+            v10::EngineSpec sp = bmw ? v10::bmwS1000RR() : bike ? v10::panigaleV4R() : miata ? v10::miataK24() : v10::EngineSpec{};
             if (variant == 1) { sp.bankAngle = 90; sp.bore = 0.092; sp.stroke = 0.0752; sp.borePitch = 0.101; sp.primaryLen = 0.66; }
             if (variant == 3) { sp.bore = 0.090; sp.stroke = 0.106; sp.borePitch = 0.095; sp.primaryLen = 0.52; sp.secondaryLen = 0.48; sp.trumpetLen = 0.20; sp.plenumVol = 0.0016; }
             if (variant == 4) { sp.bore = 0.084; sp.stroke = 0.080; sp.primaryLen = 0.42; sp.secondaryLen = 0.345; sp.trumpetLen = 0.33; sp.plenumVol = 0.0050; }
             if (variant == 6) { sp.bore = 0.080; sp.stroke = 0.0535; sp.primaryLen = 0.425; sp.secondaryLen = 0.465; sp.hornLen = 0.070; }
+            if (variant == 8) { sp.bore = 0.078; sp.stroke = 0.054; sp.primaryLen = 0.425; sp.secondaryLen = 0.32; sp.hornLen = 0.060; }
             std::printf("%s\n", title[variant]);
             auto e = std::make_unique<v10::Engine>(sp);
             const auto a0 = std::chrono::steady_clock::now();
@@ -132,7 +134,7 @@ int main(int argc, char** argv) {          // lfa, miata or v4r: only the mesh t
             for (size_t k = 0; k < a.parts.size(); ++k) if (a.parts[k].group != gFloor && open[k] > worst) { worst = open[k]; who = a.parts[k].name.c_str(); }
             req("open edges in the worst part (8 or fewer)", worst <= 8, double(worst), who);
             if (bike) { req("exhaust tubes: tightest bend, in tube radii", a.bendMargin > 1.15f, a.bendMargin, ""); req("  and least room between stretches of one tube", a.selfGap > 0, a.selfGap * 1e3, "mm"); }
-            if (bike) { float gap, far; padGap(sp, gap, far); req("closing rockers clear their lobes by at least", gap > 0.05f, gap, "mm"); req("  and stay in touch with them, never further than", far < 0.20f, far, "mm"); }
+            if (bike && !bmw) { float gap, far; padGap(sp, gap, far); req("closing rockers clear their lobes by at least", gap > 0.05f, gap, "mm"); req("  and stay in touch with them, never further than", far < 0.20f, far, "mm"); }
             std::printf("  built in %.1f s, %.2f M triangles\n", sec, double(a.tris()) * 1e-6);
         }
     }

@@ -24,6 +24,7 @@ struct RouterOptions {
 };
 
 void route(std::vector<RoutedTube>& tubes, const RouterOptions& opt);
+void bendAlong(RoutedTube& q, float leadIn, const Vec3 (&via)[3], float leadOut, int points);      // for tight places, where relaxation would leave a crease
 float developedLength(const std::vector<Vec3>& p);
 float minimumBend(const std::vector<Vec3>& p);                   // tightest centreline radius
 float bendMargin(const RoutedTube& t);                           // tightest bend over the tube's radius: at 1 or less its inside folds

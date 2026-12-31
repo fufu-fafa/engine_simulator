@@ -109,13 +109,13 @@ public:
 
     // Pipe indices; -1 is a pipe this engine does not have. With a single throttle iClean[0] is the space inside the filter
     // element, iDuct[0] the pipe to the throttle and iDuct[1] the neck behind it; iSub is the resonator, iMufA the muffler.
-    // The Panigale has a raised horn iHorn on every trumpet; its iExh[0] is the common pipe behind the two secondaries, and
-    // of the silencer's three chambers it has the first two.
+    // The motorcycles have a raised horn iHorn on every trumpet; their iExh[0] is the common pipe behind the two secondaries,
+    // and of the silencer's three chambers they have the first two. On the BMW iMufR is a silencer of its own around the tailpipe.
     int iHorn[kMaxCyl];
     int iPort[kMaxCyl], iTrumpet[kMaxCyl], iPrimary[kMaxCyl], iPlenum = -1, iDuct[2] = {-1, -1}, iDirty[2] = {-1, -1}, iClean[2] = {-1, -1}, iSnork[2] = {-1, -1}, iSnork2[2] = {-1, -1};
     int iSecondary[2] = {-1, -1}, iExh[2] = {-1, -1}, iSub = -1, iMufA = -1, iMufB = -1, iMufR = -1, iTubeA[2] = {-1, -1}, iTubeB[2] = {-1, -1}, iTip[kMaxTips] = {-1, -1, -1};
     int plenumCell[kMaxCyl];
-    double catalystAt() const { return std::min(spec.catStart, spec.secondaryLen - spec.catLen - 0.060); }      // the Panigale's, along each secondary
+    double catalystAt() const { return std::min(spec.catStart, spec.secondaryLen - spec.catLen - 0.060); }      // the motorcycles', along each secondary
     std::vector<int> exhaustPath(int c) const;     // the pipes that cylinder c's exhaust passes on its way out, tailpipe not included
     // Exhaust-side wall model, one entry per gas cell
     std::vector<int> wallCells;
@@ -138,17 +138,17 @@ private:
     void build();
     void buildLfa();
     void buildMiata();
-    void buildV4r();
+    void buildBike();
     void coupleLfa();
     void coupleMiata();
-    void coupleV4r();
+    void coupleBike();
     void gasStep(float h);
     void airLfa(float h);                          // from the open air to the plenum
     void airMiata(float h);
-    void airV4r(float h);
+    void airBike(float h);
     void exhaustLfa(float h);                      // from the primaries to the open air
     void exhaustMiata(float h);
-    void exhaustV4r(float h);
+    void exhaustBike(float h);
     CamProfile lobe(const Cylinder& c, bool exhaust) const;      // the one that works the valves now
     void crankStep(double h);
     void cylinderStep(Cylinder& c, const EndFlow& in, const EndFlow& ex, double h);
@@ -159,7 +159,7 @@ private:
     double loadFrom(double h);
     EndFlow fIn_[kMaxCyl], fEx_[kMaxCyl];
     struct Coupling { int a, b; float area, loss, len; float m; };
-    std::vector<Coupling> perf_, filter_, through_;      // sub muffler holes, air filters, holes inside the main silencer
+    std::vector<Coupling> perf_, filter_, through_;      // sub muffler holes (or those in the pipe through a packed can), air filters, holes inside the main silencer
     int across(int pipe, double x) const;                // cell of a transverse chamber, x metres right of its middle
     std::vector<int> chambers_;                          // volumes closed at both ends: pipes meet them through their walls
     std::vector<int> silencers_;                         // pipes and chambers that a straight-piped car does without

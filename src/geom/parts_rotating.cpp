@@ -195,6 +195,69 @@ static Mesh holderMesh(const Datums& d) {
     return m;
 }
 
+// Tangent run over crank, exhaust and intake sprockets, with a slightly bowed slack side
+void timingChain(BuildContext& c, int b, float x, float cp, float rCrank, float rCam, float teeth) {
+    const Datums& d = c.d;
+    Assembly& a = c.a;
+    const Xform k = d.bankMirror(b);
+    struct W { Vec2 c; float r; };
+    const Vec3 pi = k.point(d.valve(0).cam), pe = k.point(d.valve(2).cam);
+    std::vector<W> w = {{{0, 0}, rCrank}, {{pi.z, pi.y}, rCam}, {{pe.z, pe.y}, rCam}};
+    if (cross(w[1].c - w[0].c, w[2].c - w[0].c) < 0) std::swap(w[1], w[2]);     // counter-clockwise order in (z, y)
+    std::vector<Vec3> pts;
+    for (size_t q = 0; q < 3; ++q) {
+        const W &A = w[q], &B = w[(q + 1) % 3], &Z = w[(q + 2) % 3];
+        auto outer = [](const W& m, const W& n) {      // normal of the right-hand outer tangent m -> n
+            const Vec2 e = n.c - m.c; const float l = length(e), th = std::atan2(e.y, e.x) - std::acos(clampf((m.r - n.r) / l, -1, 1));
+            return th;
+        };
+        const float g0 = outer(Z, A);
+        float g1 = outer(A, B);
+        while (g1 < g0) g1 += 2 * kPiF;
+        const int n = std::max(3, int((g1 - g0) * A.r / 0.003f));
+        for (int j = 0; j <= n; ++j) { const float g = mixf(g0, g1, float(j) / float(n)); pts.push_back({x, A.c.y + A.r * std::sin(g), A.c.x + A.r * std::cos(g)}); }
+    }
+    pts.push_back(pts.front());
+    ChainLoop loop;
+    loop.path = makePath(pts, 0.002f);
+    loop.links = std::max(4, int(std::lround(loop.path.len / cp)));
+    loop.links -= loop.links % 2;
+    loop.pitch = loop.path.len / float(loop.links); loop.teeth = teeth;
+    // Alternating inner and outer links as two instanced meshes
+    for (int o = 0; o < 2; ++o) {
+        std::vector<Vec2> pl;
+        const float plate = 0.0033f * cp / 0.0080f, pin = 0.0025f * cp / 0.0080f;
+        for (int j = 0; j < 9; ++j) { const float g = -kPiF / 2 + kPiF * float(j) / 8; pl.push_back({loop.pitch * 0.5f + plate * std::cos(g), plate * std::sin(g)}); }
+        for (int j = 0; j < 9; ++j) { const float g = kPiF / 2 + kPiF * float(j) / 8; pl.push_back({-loop.pitch * 0.5f + plate * std::cos(g), plate * std::sin(g)}); }
+        Mesh m;
+        const float off = o ? 0.0042f : 0.0028f;
+        for (int q = -1; q < 2; q += 2) m.append(extrude(pl, 0.0011f, 0.0002f).paint(kChain), translate(0, 0, float(q) * off - 0.00055f));
+        if (!o) for (int q = -1; q < 2; q += 2) m.append(cylinder(pin, 0.0056f, 12, 0.0002f).paint(kSteel), translate(float(q) * loop.pitch * 0.5f, 0, 0) * alignY({0, 0, -0.0028f}, {0, 0, 1}));
+        Part& p = a.part(o ? "chain outer links" : "chain inner links", std::move(m), gFront, gfx::kNoShadow | kClipCross);
+        p.anim = Anim::Chain; p.idx = b; p.sub = o; p.count = loop.links / 2; p.explode = {0.17f, 0, 0};
+    }
+    a.chains.push_back(std::move(loop));
+    // Guides: a fixed rail and a tensioned one, following the chain runs from outside
+    const ChainLoop& L = a.chains.back();
+    const float lens[3] = {length(w[1].c - w[0].c), length(w[2].c - w[1].c), length(w[0].c - w[2].c)};
+    (void)lens;
+    for (int r = 0; r < 2; ++r) {
+        // Straight run r starts after the wrap on sprocket r (0: crank -> next, 2: last -> crank)
+        float best = 0, s0 = 0; float run = 0, st = 0;
+        const float skip = r ? L.path.len * 0.5f : 0;
+        for (float q = skip; q < skip + L.path.len * 0.5f; q += 0.004f) {
+            const Vec3 t0 = L.path.frame(std::fmod(q, L.path.len)).Y, t1 = L.path.frame(std::fmod(q + 0.012f, L.path.len)).Y;
+            if (dot(t0, t1) > 0.99985f) { if (run == 0) st = q; run += 0.004f; if (run > best) { best = run; s0 = st; } } else run = 0;
+        }
+        std::vector<Vec3> g;
+        for (int j = 0; j <= 14; ++j) { const float q = std::fmod(s0 + best * (0.06f + 0.88f * float(j) / 14), L.path.len); const Xform fr = L.path.frame(q); Vec3 n = cross(fr.Y, Vec3{1, 0, 0}); const Vec3 cen{x, 0.5f * (w[1].c.y + w[2].c.y) * 0.6f, 0.5f * (w[1].c.x + w[2].c.x) * 0.6f}; if (dot(n, fr.T - cen) < 0) n = -n; g.push_back(fr.T + n * (0.0068f)); }
+        const Path gp = makePath(g, 0.006f);
+        Mesh m;
+        for (size_t j = 0; j + 1 < gp.p.size(); ++j) { const Vec3 p0 = gp.p[j], p1 = gp.p[j + 1], t = normalize(p1 - p0); m.append(box({0.0052f, 0.52f * length(p1 - p0), 0.0030f}, 0.0004f).paint(r ? kPlastic : kPlastic), Xform{{1, 0, 0}, t, cross(Vec3{1, 0, 0}, t), (p0 + p1) * 0.5f}); }
+        a.part("chain guide", std::move(m), gFront, kClipCross).explode = {0.17f, 0, 0};
+    }
+}
+
 void buildRotating(BuildContext& c) {
     const Datums& d = c.d;
     const EngineSpec& s = c.s;
@@ -305,67 +368,7 @@ void buildRotating(BuildContext& c) {
         p.anim = Anim::Cam; p.idx = b; p.sub = e; p.rest = translate(k.point(cam)); p.explode = k.Y * 0.27f;
     }
 
-    // Timing chain per bank: tangent run over crank, exhaust and intake sprockets, with a slightly bowed slack side
-    for (int b = 0; b < d.banks; ++b) {
-        const Xform k = d.bankMirror(b);
-        struct W { Vec2 c; float r; };
-        const Vec3 pi = k.point(d.valve(0).cam), pe = k.point(d.valve(2).cam);
-        std::vector<W> w = {{{0, 0}, rCrank}, {{pi.z, pi.y}, rCam}, {{pe.z, pe.y}, rCam}};
-        if (cross(w[1].c - w[0].c, w[2].c - w[0].c) < 0) std::swap(w[1], w[2]);     // counter-clockwise order in (z, y)
-        std::vector<Vec3> pts;
-        const float x = xRow[b];
-        for (size_t q = 0; q < 3; ++q) {
-            const W &A = w[q], &B = w[(q + 1) % 3], &Z = w[(q + 2) % 3];
-            auto outer = [](const W& m, const W& n) {      // normal of the right-hand outer tangent m -> n
-                const Vec2 e = n.c - m.c; const float l = length(e), th = std::atan2(e.y, e.x) - std::acos(clampf((m.r - n.r) / l, -1, 1));
-                return th;
-            };
-            const float g0 = outer(Z, A);
-            float g1 = outer(A, B);
-            while (g1 < g0) g1 += 2 * kPiF;
-            const int n = std::max(3, int((g1 - g0) * A.r / 0.003f));
-            for (int j = 0; j <= n; ++j) { const float g = mixf(g0, g1, float(j) / float(n)); pts.push_back({x, A.c.y + A.r * std::sin(g), A.c.x + A.r * std::cos(g)}); }
-        }
-        pts.push_back(pts.front());
-        ChainLoop loop;
-        loop.path = makePath(pts, 0.002f);
-        loop.links = std::max(4, int(std::lround(loop.path.len / cp)));
-        loop.links -= loop.links % 2;
-        loop.pitch = loop.path.len / float(loop.links);
-        // Alternating inner and outer links as two instanced meshes
-        for (int o = 0; o < 2; ++o) {
-            std::vector<Vec2> pl;
-            const float plate = 0.0033f * cp / 0.0080f, pin = 0.0025f * cp / 0.0080f;
-            for (int j = 0; j < 9; ++j) { const float g = -kPiF / 2 + kPiF * float(j) / 8; pl.push_back({loop.pitch * 0.5f + plate * std::cos(g), plate * std::sin(g)}); }
-            for (int j = 0; j < 9; ++j) { const float g = kPiF / 2 + kPiF * float(j) / 8; pl.push_back({-loop.pitch * 0.5f + plate * std::cos(g), plate * std::sin(g)}); }
-            Mesh m;
-            const float off = o ? 0.0042f : 0.0028f;
-            for (int q = -1; q < 2; q += 2) m.append(extrude(pl, 0.0011f, 0.0002f).paint(kChain), translate(0, 0, float(q) * off - 0.00055f));
-            if (!o) for (int q = -1; q < 2; q += 2) m.append(cylinder(pin, 0.0056f, 12, 0.0002f).paint(kSteel), translate(float(q) * loop.pitch * 0.5f, 0, 0) * alignY({0, 0, -0.0028f}, {0, 0, 1}));
-            Part& p = a.part(o ? "chain outer links" : "chain inner links", std::move(m), gFront, gfx::kNoShadow | kClipCross);
-            p.anim = Anim::Chain; p.idx = b; p.sub = o; p.count = loop.links / 2; p.explode = {0.17f, 0, 0};
-        }
-        a.chains.push_back(std::move(loop));
-        // Guides: a fixed rail and a tensioned one, following the chain runs from outside
-        const ChainLoop& L = a.chains.back();
-        const float lens[3] = {length(w[1].c - w[0].c), length(w[2].c - w[1].c), length(w[0].c - w[2].c)};
-        (void)lens;
-        for (int r = 0; r < 2; ++r) {
-            // Straight run r starts after the wrap on sprocket r (0: crank -> next, 2: last -> crank)
-            float best = 0, s0 = 0; float run = 0, st = 0;
-            const float skip = r ? L.path.len * 0.5f : 0;
-            for (float q = skip; q < skip + L.path.len * 0.5f; q += 0.004f) {
-                const Vec3 t0 = L.path.frame(std::fmod(q, L.path.len)).Y, t1 = L.path.frame(std::fmod(q + 0.012f, L.path.len)).Y;
-                if (dot(t0, t1) > 0.99985f) { if (run == 0) st = q; run += 0.004f; if (run > best) { best = run; s0 = st; } } else run = 0;
-            }
-            std::vector<Vec3> g;
-            for (int j = 0; j <= 14; ++j) { const float q = std::fmod(s0 + best * (0.06f + 0.88f * float(j) / 14), L.path.len); const Xform fr = L.path.frame(q); Vec3 n = cross(fr.Y, Vec3{1, 0, 0}); const Vec3 cen{x, 0.5f * (w[1].c.y + w[2].c.y) * 0.6f, 0.5f * (w[1].c.x + w[2].c.x) * 0.6f}; if (dot(n, fr.T - cen) < 0) n = -n; g.push_back(fr.T + n * (0.0068f)); }
-            const Path gp = makePath(g, 0.006f);
-            Mesh m;
-            for (size_t j = 0; j + 1 < gp.p.size(); ++j) { const Vec3 p0 = gp.p[j], p1 = gp.p[j + 1], t = normalize(p1 - p0); m.append(box({0.0052f, 0.52f * length(p1 - p0), 0.0030f}, 0.0004f).paint(r ? kPlastic : kPlastic), Xform{{1, 0, 0}, t, cross(Vec3{1, 0, 0}, t), (p0 + p1) * 0.5f}); }
-            a.part("chain guide", std::move(m), gFront, kClipCross).explode = {0.17f, 0, 0};
-        }
-    }
+    for (int b = 0; b < d.banks; ++b) timingChain(c, b, xRow[b], cp, rCrank, rCam, 23);
 
     // Flywheel, ring gear and clutch pack
     Mesh fw = lathe({{0.022f, 0}, {0.118f, 0}, {0.121f, 0.003f}, {0.121f, 0.013f}, {0.050f, 0.016f}, {0.044f, 0.012f}, {0.022f, 0.012f}}, 80).paint(kSteel);

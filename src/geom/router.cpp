@@ -1,4 +1,5 @@
 #include "router.h"
+#include "mesh.h"
 
 namespace geo {
 
@@ -125,6 +126,34 @@ void route(std::vector<RoutedTube>& T, const RouterOptions& o) {
         }
         if (!last) separate(0.5f);
     }
+}
+
+// A tube along a clamped cubic B-spline over its two ends, a lead of the given length at either and three points between
+// them. Those are moved away from the straight line between the ends, or towards it, until the length is right
+void bendAlong(RoutedTube& q, float leadIn, const Vec3 (&via)[3], float leadOut, int points) {
+    const auto curve = [&](float f) {
+        std::vector<Vec3> c{q.p0, q.p0 + q.d0 * leadIn};
+        for (int k = 0; k < 3; ++k) { const Vec3 m = lerp(q.p0, q.p1, 0.25f * float(k + 1)); c.push_back(m + (via[k] - m) * f); }
+        c.push_back(q.p1 - q.d1 * leadOut); c.push_back(q.p1);
+        const int spans = int(c.size()) - 3;
+        const auto knot = [&](int k) { return clampf(float(k - 3), 0, float(spans)); };
+        std::vector<Vec3> p;
+        for (int k = 0; k <= 160; ++k) {                    // de Boor
+            const float u = float(spans) * float(k) / 160;
+            const int j = 3 + std::min(spans - 1, int(u));
+            Vec3 d[4];
+            for (int i = 0; i < 4; ++i) d[i] = c[size_t(j - 3 + i)];
+            for (int r = 1; r < 4; ++r) for (int i = 3; i >= r; --i) { const float a = knot(i + j - 3); d[i] = lerp(d[i - 1], d[i], (u - a) / (knot(i + 1 + j - r) - a)); }
+            p.push_back(d[3]);
+        }
+        return p;
+    };
+    float lo = 0.6f, hi = 1.6f;
+    for (int k = 0; k < 22; ++k) { const float m = 0.5f * (lo + hi); (developedLength(curve(m)) < q.length ? lo : hi) = m; }
+    const Path even = makePath(curve(0.5f * (lo + hi)), 0.002f);
+    q.p.clear();
+    for (int k = 0; k < points; ++k) q.p.push_back(even.frame(even.len * float(k) / float(points - 1)).T);
+    q.p.front() = q.p0; q.p.back() = q.p1;
 }
 
 float minimumBend(const std::vector<Vec3>& p) {

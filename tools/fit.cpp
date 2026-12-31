@@ -17,7 +17,7 @@ int main(int argc, char** argv) {
         else if (argv[i][0] == '-' && i + 1 < argc) { from.push_back({argv[i], atof(argv[i + 1])}); ++i; }
         else budget = atof(argv[i]);
     }
-    const bool miata = car == Machine::Miata, bike = car == Machine::V4r;
+    const bool miata = car == Machine::Miata, bike = car == Machine::V4r, bmw = car == Machine::S1000rr;
     const EngineSpec s = specOf(car); const CombustionModel cm;      // the search starts from the current specification
     // LFA, published: 480 Nm at 6,800, 412 kW (452 Nm) at 8,700, and at least 432 Nm from 3,700 to 9,000 rpm.
     std::vector<Aim> target = {{3700, 441, 1.4}, {4300, 446, 1.2}, {5200, 458, 0.7}, {6000, 468, 0.7}, {6800, 480, 1.6}, {7800, 468, 0.8}, {8700, 452, 1.6}, {9000, 440, 1.0}};
@@ -46,9 +46,21 @@ int main(int argc, char** argv) {
              {"-Dp", 0.0360, 0.0420, s.primaryDia, 0.0006}, {"-Lp", 0.33, 0.50, s.primaryLen, 0.015}, {"-Ds", 0.044, 0.054, s.secondaryDia, 0.0010}, {"-Ls", 0.36, 0.52, s.secondaryLen, 0.015}, {"-Lcat", 0.09, 0.32, s.catStart, 0.02}, {"-Dcat", 0.070, 0.100, s.catDia, 0.002},
              {"-De", 0.054, 0.066, s.pipeDia, 0.001}, {"-Lpipe", 0.080, 0.165, s.pipeLen, 0.008}, {"-Dtip", 0.038, 0.050, s.tipDia, 0.0010}, {"-horn", 11800, 14600, s.hornRpm, 250}, {"-Dsn", 0.055, 0.070, s.snorkelDia, 0.0015}};
     }
+    if (bmw) {
+        // Published: two points, and no less than 100 N m from 5,500 to 14,500 rpm. In between the curve goes by the shape of the
+        // one MotoStatz measured. The speeds at which lobes and funnels change over are published too and stay as they are; next
+        // to them the aims keep the torque from stepping. The lengths are those that can be laid under the engine. (The values
+        // in spec.h came out of a covariance-adapting search over these same dimensions and the lobe centres.)
+        const auto at = [](double rpm, double kW) { return kW * 1e3 / (rpm * kRpm); };
+        target = {{3000, 80, 0.15}, {4300, 92, 0.25}, {5500, 101.5, 1.0}, {7000, 106, 0.8}, {8850, 108.5, 0.8}, {9300, 109, 0.8}, {9900, 111, 0.8}, {S1000rrData::torqueRpm, S1000rrData::torqueNm, 2.0}, {12300, 111.5, 0.9}, {S1000rrData::powerRpm, at(S1000rrData::powerRpm, S1000rrData::powerKW), 2.6}, {14450, 101.5, 1.4}};
+        d = {{"-Lt", 0.055, 0.105, s.trumpetLen, 0.004}, {"-Lh", 0.030, 0.060, s.hornLen, 0.003}, {"-Lport", 0.100, 0.140, s.portLen, 0.004}, {"-Dport", 0.0380, 0.0430, s.portDia, 0.0005}, {"-Dtr", 0.0500, 0.0600, s.trumpetDia, 0.0010}, {"-Dsn", 0.0560, 0.0700, s.snorkelDia, 0.0015},
+             {"-Lp", 0.425, 0.470, s.primaryLen, 0.008}, {"-Dp", 0.0340, 0.0385, s.primaryDia, 0.0005}, {"-Ls", 0.290, 0.322, s.secondaryLen, 0.006}, {"-Ds", 0.0420, 0.0520, s.secondaryDia, 0.0010}, {"-Dcat", 0.0720, 0.0840, s.catDia, 0.0015}, {"-Lcat", 0.110, 0.145, s.catStart, 0.005},
+             {"-De", 0.0500, 0.0620, s.pipeDia, 0.0012}, {"-Lpipe", 0.095, 0.130, s.pipeLen, 0.005}, {"-Dtip", 0.0440, 0.0540, s.tipDia, 0.0010}, {"-Du", 288, 312, s.intake.duration, 3}, {"-Li", 0.0100, 0.0110, s.intake.lift, 0.0002}, {"-Dul", 240, 285, s.intakeLow.duration, 4}, {"-Lil", 0.0072, 0.0094, s.intakeLow.lift, 0.0003},
+             {"-Dx", 276, 302, s.exhaust.duration, 3}, {"-Lx", 0.0082, 0.0092, s.exhaust.lift, 0.0002}, {"-Cf", 0.80, 0.87, s.intake.flowMax, 0.012}, {"-Cfx", 0.72, 0.82, s.exhaust.flowMax, 0.012}};
+    }
     for (const auto& f : from) for (auto& q : d) if (!std::strcmp(f.first, q.name)) q.x = f.second;
     auto eval = [&](const std::vector<double>& x, std::vector<double>& T) {
-        Setup su; su.spec = s; su.settle = miata ? 0.38 : bike ? 0.80 : 0.65; su.measure = miata ? 0.09 : bike ? 0.15 : 0.12;
+        Setup su; su.spec = s; su.settle = miata ? 0.38 : bike ? 0.80 : bmw ? 0.60 : 0.65; su.measure = miata ? 0.09 : bike || bmw ? 0.15 : 0.12;
         for (size_t i = 0; i < d.size(); ++i) su.option(d[i].name, x[i]);
         if (miata) { su.spec.trumpetDia = su.spec.runnerDia + 0.003; su.spec.tolerance = 0; su.cm.cyclic = 0; }
         const size_t na = angles.size();

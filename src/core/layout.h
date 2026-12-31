@@ -11,6 +11,8 @@
 //   header down on the right and the exhaust back under the floor, one radiator in the nose.
 //   Panigale: the engine lies across the bike as well. X points to its left, Z ahead. Front cylinders lean forward, rear
 //   ones back, air box above and between them, exhaust collected behind the sump, one outlet on either side.
+//   BMW: across the bike too, but with X to its right and Z to the rear, for its timing chain is on the right. Cylinders lean
+//   ahead, throttles and air box behind and above them, exhaust down in front and back under the sump, one outlet on the right.
 namespace v10 {
 
 struct P3 { double x, y, z; };
@@ -19,15 +21,15 @@ struct Layout {
     double floorY = -0.56;
     double rearAxleX = 0;             // LFA: from the published 2,605 mm wheelbase
     P3 tip[kMaxTips];                 // outlet centres; a stacked trio on the LFA
-    P3 openTip{0, 0, 0};              // Panigale: mouth of the straight pipe, further back than the silencer's outlets
+    P3 openTip{0, 0, 0};              // motorcycles: mouth of the straight pipe, further back than the silencer's outlets
     P3 out{-1, 0, 0};                 // the way the exhaust leaves them
     P3 snorkel[2];                    // intake mouths, right / left; the Miata has one
     P3 plenum, block;
-    P3 radiator[2];                   // core centres, right / left; the Miata and the Panigale have one
+    P3 radiator[2];                   // core centres, right / left; only the LFA has two
     double radiatorYaw = 0.62;        // LFA: cores toe in to face the side scoops, rad
     P3 muffler, subMuffler, oilTank, oilCooler, transaxle;
     P3 rearDiff{0, 0, 0};             // Miata: differential, on the axis of the rear wheels
-    double mufflerDepth = 0, mufflerHeight = 0;      // Panigale: of its silencer, which is as wide as the spec says
+    double mufflerDepth = 0, mufflerHeight = 0;      // motorcycles: of the silencer under the engine, which is as wide as the spec says
     P3 vent;                          // where steam escapes from the coolant tank
 
     bool ownOpenTip = false;
@@ -54,6 +56,30 @@ struct Layout {
             transaxle = {0.126, -0.012, -0.221};     // gearbox sprocket
             rearAxleX = 0;
             vent = {-0.160, 0.230, 0.330};
+            return;
+        }
+        if (s.machine == Machine::S1000rr) {
+            mufflerHeight = 0.112;
+            mufflerDepth = s.mufflerVol / (s.mufflerWidth * mufflerHeight);
+            const double front = 0.165;                                      // where it begins
+            muffler = {0, -0.215, front + 0.5 * mufflerDepth};               // under the gearbox
+            subMuffler = muffler;
+            out = {0.22, 0.20, 0.955};                                       // the short silencer on the right, turned outward and up a little
+            const double z1 = muffler.z + 0.5 * mufflerDepth, l = s.tipLen - 0.150;      // its pipe bends evenly over the first 150 mm and is straight from there
+            for (P3& t : tip) t = {0.42 * s.mufflerWidth + 0.0166 + l * out.x, muffler.y + 0.0150 + l * out.y, z1 + 0.1478 + l * out.z};
+            ownOpenTip = true;
+            openTip = {0.150, muffler.y + 0.065, 0};
+            openTip.z = front + std::sqrt(sqr(0.985 * (s.throughLen + s.openTailLen)) - sqr(openTip.x) - sqr(0.065));
+            for (int k = 0; k < 2; ++k) snorkel[k] = {(k ? -1 : 1) * 0.060, 0.335, -0.660};       // one opening in the nose, parted by the steering head
+            plenum = {0, 0.430, 0.040};
+            block = {0, 0.10, -0.05};
+            radiator[0] = radiator[1] = {0, 0.070, -0.425};
+            radiatorYaw = 0;
+            oilTank = {0, -0.13, 0};
+            oilCooler = {0, -0.150, -0.365};
+            transaxle = {-0.200, -0.006, 0.1445};     // gearbox sprocket
+            rearAxleX = 0;
+            vent = {0.215, 0.230, -0.290};
             return;
         }
         if (s.machine == Machine::Miata) {

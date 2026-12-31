@@ -17,8 +17,10 @@ namespace {
 
 // This file becomes one program for each car; CMakeLists.txt says which
 constexpr v10::Machine kCar = v10::Machine::SIM_CAR;
-constexpr bool kMiata = kCar == v10::Machine::Miata, kBike = kCar == v10::Machine::V4r;
-const char* const kEngine = kMiata ? "K24" : kBike ? "V4 R" : "V10";
+constexpr bool kMiata = kCar == v10::Machine::Miata, kV4r = kCar == v10::Machine::V4r, kBmw = kCar == v10::Machine::S1000rr;
+const char* const kEngine = kMiata ? "K24" : kV4r ? "V4 R" : kBmw ? "S 1000 RR" : "V10";
+const char* const kProgram = kMiata ? "k24sim" : kV4r ? "v4rsim" : kBmw ? "s1000rrsim" : "v10sim";
+const char* const kTitle = kMiata ? "K24 Engine Simulator" : kV4r ? "Panigale V4 R Engine Simulator" : kBmw ? "S 1000 RR Engine Simulator" : "V10 Engine Simulator";
 
 // Generates the 3D machine in the background while the window stays responsive.
 struct Builder {
@@ -74,7 +76,7 @@ int main(int argc, char** argv) {
     h.preset = 1;
     h.edit = v10::specOf(kCar);
     h.sim.octane = h.edit.fuelRON; h.sim.ctl.sweepTo = h.edit.sweepTop();
-    if (kBike) { h.sim.ctl.sweepFrom = 3000; h.sim.ctl.sweepRate = 900; h.dynoRpm = 6000; }
+    if (kV4r || kBmw) { h.sim.ctl.sweepFrom = 3000; h.sim.ctl.sweepRate = 900; h.dynoRpm = 6000; }
     for (int i = 1; i < argc; ++i) {
         auto is = [&](const char* k) { return !std::strcmp(argv[i], k); };
         auto num = [&] { return i + 1 < argc ? atof(argv[++i]) : 0.0; };
@@ -97,11 +99,11 @@ int main(int argc, char** argv) {
         else if (is("--mode")) h.view.mode = int(num());
         else if (is("--tab")) h.tab = int(num());
         else if (is("--cyl")) h.cylinder = int(num()) - 1;
-        else { std::printf("Usage: %s [--no-audio] [--size W H]\n", kMiata ? "k24sim" : kBike ? "v4rsim" : "v10sim"); return is("--help") ? 0 : 1; }
+        else { std::printf("Usage: %s [--no-audio] [--size W H]\n", kProgram); return is("--help") ? 0 : 1; }
     }
     if (!SDL_Init(SDL_INIT_VIDEO)) { std::fprintf(stderr, "SDL could not start: %s\n", SDL_GetError()); return 1; }
     SDL_GLContext ctx = nullptr;
-    SDL_Window* win = openWindow(kMiata ? "K24 Engine Simulator" : kBike ? "Panigale V4 R Engine Simulator" : "V10 Engine Simulator", W, H, capture, ctx, err);
+    SDL_Window* win = openWindow(kTitle, W, H, capture, ctx, err);
     if (!win) { std::fprintf(stderr, "No OpenGL 4.1 window: %s\n", err.c_str()); return 1; }
     SDL_SetWindowMinimumSize(win, 1180, 720);
     SDL_GL_SetSwapInterval(capture ? 0 : 1);
@@ -215,7 +217,7 @@ int main(int argc, char** argv) {
         }
         sim.set(h.sim);
         if (h.wantSweep) { h.wantSweep = false; h.load = 2; h.sim.ctl.mode = v10::LoadMode::DynoSweep; sim.set(h.sim); sim.startSweep(); if (!sim.ignition() || snap->rpm < 400) sim.crank(); }
-        if (rebuildAt > 0 && sinceStart > rebuildAt) { rebuildAt = 0; if (kMiata) { h.edit.stroke = 0.0860; h.edit.primaryLen = 0.52; h.edit.trumpetLen = 0.20; } else if (kBike) { h.edit.stroke = 0.0535; h.edit.primaryLen = 0.43; h.edit.hornLen = 0.040; } else { h.edit.bankAngle = 90; h.edit.bore = 0.092; h.edit.stroke = 0.0752; h.edit.borePitch = 0.101; h.edit.primaryLen = 0.66; } h.wantRebuild = true; }
+        if (rebuildAt > 0 && sinceStart > rebuildAt) { rebuildAt = 0; if (kMiata) { h.edit.stroke = 0.0860; h.edit.primaryLen = 0.52; h.edit.trumpetLen = 0.20; } else if (kV4r) { h.edit.stroke = 0.0535; h.edit.primaryLen = 0.43; h.edit.hornLen = 0.040; } else if (kBmw) { h.edit.stroke = 0.0540; h.edit.primaryLen = 0.43; h.edit.hornLen = 0.035; } else { h.edit.bankAngle = 90; h.edit.bore = 0.092; h.edit.stroke = 0.0752; h.edit.borePitch = 0.101; h.edit.primaryLen = 0.66; } h.wantRebuild = true; }
         if (h.wantRebuild) { h.wantRebuild = false; build.begin(h.edit); }
         if (h.wantCsv) { h.wantCsv = false; saveCsv(h, sim.dyno()); }
         sim.latest(snap);

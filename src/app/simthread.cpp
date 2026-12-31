@@ -118,7 +118,7 @@ void SimThread::block() {
     ac_->setListener(s.ear);
     ac_->room = s.room;
     ride_.level = s.leveler;
-    const bool race = e.spec.machine != Machine::Lfa, bike = e.spec.machine == Machine::V4r;      // hardly silenced as they are
+    const bool race = e.spec.machine != Machine::Lfa, bike = e.spec.motorcycle();      // hardly silenced as they are
     ride_.loudest = e.spec.straightPipe ? (bike ? 126 : race ? 122 : 118) : race ? 112 : 97;
 
     float pcm[kBlock * 2], mono[kBlock];

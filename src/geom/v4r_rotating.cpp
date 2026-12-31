@@ -9,24 +9,6 @@ namespace geo {
 using gfx::kClip;
 using gfx::kClipCross;
 
-std::vector<Vec2> spur(int teeth, float m, float phase) {
-    const float r = 0.5f * m * float(teeth), pitch = 2 * kPiF / float(teeth);
-    std::vector<Vec2> o;
-    for (int k = 0; k < teeth; ++k)
-        for (const Vec2& q : {Vec2{-0.37f, -1.15f}, Vec2{-0.23f, 0.0f}, Vec2{-0.12f, 0.95f}, Vec2{0.12f, 0.95f}, Vec2{0.23f, 0.0f}, Vec2{0.37f, -1.15f}}) {
-            const float g = phase + pitch * (float(k) + q.x), l = r + q.y * m;
-            o.push_back({l * std::cos(g), l * std::sin(g)});
-        }
-    return o;
-}
-
-float meshPhase(int na, float pa, int nb, Vec2 a, Vec2 b) {
-    const Vec2 ab = b - a;
-    const float to = std::atan2(ab.y, ab.x), da = 2 * kPiF / float(na), db = 2 * kPiF / float(nb);
-    const float g = (pa - to) / da, f = g - std::floor(g);             // how far past the line of centres the next tooth of A is
-    return to + kPiF - (f + 0.5f) * db;
-}
-
 namespace {
 
 Mesh crankMesh(const Datums& d, const EngineSpec& s, const V4rLines& l) {      // drawn at theta = 0

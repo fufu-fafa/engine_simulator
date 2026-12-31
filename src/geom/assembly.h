@@ -45,6 +45,7 @@ struct Datums {
     // finger that pivots outboard of the valve, on the K24 a rocker on a shaft near the spark plugs. out points from the
     // valve towards the pivot, pad is where the cam presses. The Ducati has fingers like the LFA's to open the valves, and
     // no springs: a second rocker with a fork under the valve's collar follows a lobe of its own and pulls the valve shut.
+    // The BMW has fingers like the LFA's too, and two lobes side by side for every intake valve.
     struct Valve { Vec3 seat, axis, tip, out, pivot, cam; };
     Valve valve(int k) const;
     bool rockers = false, desmo = false;
@@ -60,10 +61,13 @@ struct Datums {
     Vec3 inFlange, inDir, exFlange, exDir;             // port exits in cylinder coordinates
     float railU = 0.112f;                              // cover joint above the deck
     float frontX, rearX;
+    float springAt = 0.0578f, springLen = 0.0347f;     // valve springs: seat, metres up the stem from the valve's face, and length with the valve shut
+    float slide = 0;                                   // ShiftCam: how far its sleeves move along the shaft, which is how far a valve's two lobes are apart
+    bool turned = false;                               // the exhaust side is at -Z, not at +Z: the one bank stands as a left-hand one would
     float camEnd = 0.011f;                             // the last cam bearings sit this far inside the ends of the head
 };
 
-enum class Anim : uint8_t { Static, Crank, Rod, Piston, Valve, Spring, Finger, HighRocker, Closer, Cam, Plate, Horn, Fan, Accessory, Chain, Belt, Shaft, HalfShaft, Flap, Engine, ClutchHub, Output, Propeller };
+enum class Anim : uint8_t { Static, Crank, Rod, Piston, Valve, Spring, Finger, HighRocker, Closer, Cam, Sleeve, Plate, Horn, Fan, Accessory, Chain, Belt, Shaft, HalfShaft, Flap, Engine, ClutchHub, Output, Propeller };
 
 enum Group : int { gBlock, gHeads, gCovers, gFront, gRotating, gValvetrain, gIntake, gExhaust, gCooling, gOil, gDrive, gStand, gFloor, gGroups };
 
@@ -87,16 +91,20 @@ struct Part {
     size_t tris = 0;
 };
 
-struct ChainLoop { Path path; int links = 0; float pitch = 0; float teeth = 23; };      // teeth: links that pass for every turn of the crank
+struct ChainLoop {
+    Path path; int links = 0; float pitch = 0;
+    float teeth = 23;                       // links that pass for every turn of the crank; 0: this one goes to the rear wheel,
+    float sprocket = 0;                     // and so many pass for every turn of the gearbox's output shaft, negative: against the path
+};
 
 struct Assembly {
     std::vector<Mesh> meshes;
     std::vector<Part> parts;
-    std::vector<ChainLoop> chains;          // timing chains, one per bank; and on the Ducati the one to the rear wheel
+    std::vector<ChainLoop> chains;          // timing chains, one per bank; and on the motorcycles the one to the rear wheel
     std::array<std::vector<Vec3>, kMaxCyl> headers; // routed primary centrelines
     float headerLen[kMaxCyl]{};             // achieved developed lengths, m
     float headerGap = 0, headerBend = 0, pipeBend = 0, pipeLen = 0, openTail = 0, secondaryLen = 0;   // routing quality
-    float bendMargin = 1e9f, selfGap = 1e9f;        // Panigale: the worst of all its exhaust tubes, see router.h
+    float bendMargin = 1e9f, selfGap = 1e9f;        // motorcycles: the worst of all its exhaust tubes, see router.h
     int add(Mesh m) { meshes.push_back(std::move(m)); return int(meshes.size()) - 1; }
     Part& part(const char* name, Mesh m, int group, uint32_t flags = 0, int cap = -1) {
         Part p; p.name = name; p.mesh = add(std::move(m)); p.group = group; p.flags = flags; p.cap = cap; parts.push_back(p); return parts.back();
@@ -129,9 +137,13 @@ void buildMiataExhaust(BuildContext& c);
 void buildMiataSystems(BuildContext& c);
 void buildV4rRotating(BuildContext& c);
 void buildV4rBlock(BuildContext& c);
-void buildV4rIntake(BuildContext& c);
 void buildV4rExhaust(BuildContext& c);
 void buildV4rSystems(BuildContext& c);
+void buildBikeIntake(BuildContext& c);            // both motorcycles
+void buildS1000rrRotating(BuildContext& c);
+void buildS1000rrBlock(BuildContext& c);
+void buildS1000rrExhaust(BuildContext& c);
+void buildS1000rrSystems(BuildContext& c);
 void floorPart(BuildContext& c);                  // what everything stands on
 
 // Generates the whole machine. progress receives 0..1 and a short description of the current step.

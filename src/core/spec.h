@@ -4,7 +4,7 @@
 // Every dimension the simulator and the geometry generator share.
 //
 // Provenance tags:
-//   [P] published: by the manufacturer (2009 press kit / spec sheet), or for the Miata and the Ducati by whoever is named beside it
+//   [P] published: by the manufacturer (2009 press kit / spec sheet), or for the other three by whoever is named beside it
 //   [D] derived from published values
 //   [E] engineering estimate: not published, typical for an engine of this class
 //   [F] fitted: not published, found by tools/fit.cpp so that the simulated full-load curve
@@ -17,7 +17,7 @@ constexpr int kMaxBanks = 2;
 constexpr int kMaxThrows = 5;
 constexpr int kMaxTips = 3;
 
-enum class Machine : uint8_t { Lfa, Miata, V4r };      // decides how the pipes are laid out and what the car, or the motorcycle, around them looks like
+enum class Machine : uint8_t { Lfa, Miata, V4r, S1000rr };      // decides how the pipes are laid out and what the car, or the motorcycle, around them looks like
 
 struct ValveSpec {
     double dia;        // head diameter, m (two valves per cylinder)
@@ -43,8 +43,9 @@ struct EcuMap {
     double camRpm[9], inCam[9], exCam[9];           // full-load lobe centres, crank degrees
     double richRpm;                                 // above this speed extra fuel cools the exhaust
     double idleAir, idleLearn;                      // how far the plates have to open to idle, and how fast that may be learned, against the LFA's ten
+    double idleEager = 1.0;                         // how hard they go after the idle speed, in proportion to that
 };
-extern const EcuMap kLfaMap, kMiataMap, kV4rMap;    // in ecu.cpp
+extern const EcuMap kLfaMap, kMiataMap, kV4rMap, kS1000rrMap;    // in ecu.cpp
 
 struct EngineSpec {
     Machine machine = Machine::Lfa;
@@ -62,6 +63,7 @@ struct EngineSpec {
     double bore = 0.0880;            // [P]
     double stroke = 0.0790;          // [P]
     double bankAngle = 72.0;         // [P] degrees
+    double lean = 0;                 // degrees by which an engine in line is tilted, the way its pins go over the top
     double compression = 12.0;       // [P]
     double redline = 9000.0;         // [P] rpm
     double fuelCut = 9500.0;         // [P] rpm
@@ -96,6 +98,7 @@ struct EngineSpec {
     double starterTorque = 190.0;    // [E] N m at the crank, stalled
     double idleLate = 0;             // crank degrees by which burning is put off at idle: that takes more air, which leaves less room for old gas
     double startedRpm = 560.0;       // it runs by itself from here on, and the starter can be let go
+    double kickRpm = 1200.0;         // below this an early spark would throw a crank with hardly any flywheel back: well under idle, or it could not idle
     double oilPump = 9.0e-6;         // [E] m^3 per crank turn
     double oilLeak = 1.15e-11, oilJets = 4.8e-7;                         // [E] what the bearings and the piston jets let through
     double oilGrade = 1.0;           // viscosity against a 5W-50
@@ -116,6 +119,9 @@ struct EngineSpec {
     // with the valves. 0 = one set of lobes for all speeds
     double vtecRpm = 0;
     Lobe intakeLow, exhaustLow;
+    // ShiftCam does the same on the intake side alone: both lobes sit side by side on a sleeve that actuators slide along the
+    // shaft, so neither warmth nor oil pressure has a say in it
+    bool shiftCam = false;
 
     // --- Intake (ten individual throttle bodies, split surge tank, two air cleaners are [P]) -
     double portLen = 0.125;          // [E] valve to throttle plate
@@ -123,7 +129,7 @@ struct EngineSpec {
     double portDia = 0.0435;         // [E] equivalent port diameter at the valves
     double throttleDia = 0.0492;     // [F]
     double trumpetDia = 0.0530;      // [E] at the bellmouth
-    // Variable-length trumpets (Ducati only): a second horn sits on each fixed one and is raised off it at high revs
+    // Variable-length trumpets (motorcycles only): a second horn sits on each fixed one and is raised off it at high revs
     double hornLen = 0, hornRise = 0, hornRpm = 0;    // m; how far it is raised, m; from what speed
     double plenumVol = 0.0132;       // [E] m^3
     double plenumLen = 0.500;
@@ -164,7 +170,8 @@ struct EngineSpec {
     int tips = 3;                    // [P] outlets with the silencers in place
     int openTips = 0;                // outlets without them; 0 = one for every bank
     double airPump = 4.0e-3;         // [E] secondary air after a cold start, kg/s per bank
-    // Four into two into one (Miata only). The pipe behind it runs through a resonator and a muffler, both packed tubes
+    // Four into two into one. The Miata's pipe runs on through a resonator and a muffler, both packed tubes; on the BMW the
+    // muffler is the one at the very end, around its last pipe, and starts so far behind the silencer under the engine
     double primaryDia2 = 0, secondaryLen = 0, secondaryDia = 0, collectorDia = 0;
     double flexEnd = 0;              // from the collector's mouth to where the wider pipe begins
     double mufStart = 0, mufLen = 0, mufVol = 0;
@@ -237,6 +244,8 @@ struct EngineSpec {
     int fly() const { return 2 + throws; }           // the flywheel's place in the crank's chain of masses
     double midThrow() const { return 0.5 * (throws - 1); }
     double limit() const { return topCut > 0 ? topCut : fuelCut; }      // the highest the engine ever turns
+    int evenBangs() const { return pinGap > 0 ? cylinders : cylinders / 2; }       // over so many of them an uneven firing order, or a single weak bang, evens out
+    bool motorcycle() const { return machine == Machine::V4r || machine == Machine::S1000rr; }
     double sweepTop() const { return limit() - 100.0; }       // as far as a dyno sweep can go
     double holdTop() const { return limit() - (cylinders < 8 ? 300.0 : 100.0); }     // and the brake can hold: few cylinders tug at it
     double camCentre(bool exhaust) const { return exhaust ? 0.5 * (exPhaseMin + exPhaseMax) : 0.5 * (inPhaseMin + inPhaseMax); }
@@ -464,7 +473,129 @@ struct V4rData {
     static constexpr double to200 = 7.09, quarter = 9.95, topSpeed = 319.0;                                       // (e) s, s, km/h
 };
 
-inline EngineSpec specOf(Machine m) { return m == Machine::Miata ? miataK24() : m == Machine::V4r ? panigaleV4R() : EngineSpec{}; }
+// BMW S 1000 RR, model year 2019 (K67), the first with ShiftCam. Sources of what is tagged [P], more in the README:
+//   a  BMW's rider's manual of May 2020, technical data and launch control
+//   b  BMW's data sheet and press text of 2018, as motorcyclespecs.co.za, moto-data.net and mcnews.com.au give them
+//   c  Cycle News, Alan Cathcart on the launch in April 2019, after talking to BMW's engineers
+//   d  mcnews.com.au, Steve Martin on the same occasion
+//   e  MotoStatz, who timed one and quote its speed in every gear
+//   f  K46, the engine before it: rods as sold for it, and its camshafts as measured by tuners (Urge Designs, s1000rrforum.com)
+// The crank lies across the bike and turns the way its wheels do. In here X points along it to the right, where the timing
+// chain [P] and the clutch are, and Z to the rear. The cylinders lean ahead. BMW may well count them from the other end:
+// here number 1 is on the right, next to the chain; the firing order reads the same either way.
+inline EngineSpec bmwS1000RR() {
+    EngineSpec s;
+    s.machine = Machine::S1000rr;
+    s.name = "BMW S 1000 RR";
+    s.map = &kS1000rrMap;
+    s.cylinders = 4; s.banks = 1; s.throws = 4; s.bankAngle = 0; s.lean = 32;             // [P c] a 180-degree crank, 32 degrees ahead
+    const int order[4] = {1, 3, 4, 2};                                                    // [E] this, or its mirror image 1-2-4-3
+    for (int k = 0; k < kMaxCyl; ++k) s.firingOrder[k] = k < 4 ? order[k] : 0;
+    s.bore = 0.0800; s.stroke = 0.0497; s.compression = 13.3;                             // [P a]
+    s.redline = 14300;                     // [E]
+    s.fuelCut = 14600;                     // [P a]
+    s.idleRpm = 1270;                      // [P a] give or take 50
+    s.rodLength = 0.0990;                  // [D] 4 mm shorter [P c] than the 103 mm of the engine before it [P f]
+    s.compHeight = 0.0255; s.borePitch = 0.0870;                                          // [E]
+    s.wristDia = 0.0170; s.pinDia = 0.0340;                                               // [P f], [D] a 37 mm big end less its shells
+    s.mainDia = 0.0360; s.rodWidth = 0.0190;                                              // [E]
+
+    // [E] BMW says only what it saved: 1.8 kg at the crank, a tenth of each rod, which are of steel [P c]
+    s.pistonMass = 0.198; s.wristMass = 0.046; s.rodMass = 0.300; s.rodSmallFrac = 0.30;
+    s.inertiaCrank = 0.0078;
+    s.inertiaFly = 0.0058;                 // primary gear, and gearbox shaft with the wet clutch at 1 / 1.652 of the speed
+    s.inertiaDamper = 0.0014; s.inertiaFront = 0.0014;      // no damper as such: the alternator's rotor; camshafts and pumps
+    s.crankStiff = 0.50e6; s.noseStiff = 0.35e6; s.flyStiff = 0.55e6;                     // [E]
+
+    // [E] five main bearings and four big ends, wet sump, one double pump for water and oil. No balance shaft [P c]
+    s.bearingDrag = 0.225; s.bearingFixed = 0.40; s.bearingRise = 0.32; s.windage = 2.4;
+    s.waterDrag = 0.32; s.waterDragRise = 0.40; s.followerMu = 0.0070;                    // small levers with a diamond-like coating [P c]
+    s.electrics = 290; s.fanPower = 120;                                                  // of the 450 W [P b] its alternator can give
+    s.starterTorque = 60; s.startedRpm = 950; s.kickRpm = 950;                            // [E] 0.8 kW [P b]
+    s.idleLate = 33;                       // [E] torque in reserve: a spark at its best at idle could not give any more when the revs sag
+    s.oilPump = 3.8e-6; s.oilLeak = 8.5e-12; s.oilJets = 3.0e-7; s.oilGrade = 0.75; s.crankVacuum = 2e3;       // 5W-40 [P a]
+
+    // --- ShiftCam: two lobes for every intake valve ------------------------------------------------------------------------
+    // [P b] 33.5 and 27.2 mm, titanium, the intake valves hollow. Lift and duration of this engine's lobes were never published.
+    // Those of the one before measured 9.8 and 8.2 mm, open for 238 and 224 degrees at 1.27 mm
+    // [P f]; what came out here is 231 and 219, and 186 for the mild lobes
+    s.intake = {0.0335, 0.0109, 298.0, 0.031, 31e3, 265.0, 0.881, 2.95, 0.0050};          // [F] lobe and flow, [E] masses and springs
+    s.exhaust = {0.0272, 0.0087, 289.0, 0.031, 31e3, 265.0, 0.805, 2.95, 0.0045};         // likewise
+    s.shiftCam = true;
+    s.vtecRpm = 9000;                      // [P d]
+    s.intakeLow = {0.0075, 250.0}; s.exhaustLow = {s.exhaust.lift, s.exhaust.duration};  // [F]; there is but one exhaust lobe
+    s.intakeAngle = 11.2; s.exhaustAngle = 13.3;                                          // [E]
+    s.inPhaseMin = s.inPhaseMax = 102.0; s.exPhaseMin = s.exPhaseMax = 109.5;             // [F] fixed
+
+    // --- Intake: ram air from the nose, air box, a throttle for every cylinder with a funnel that is raised off it at high revs
+    s.throttleDia = 0.0480;                // [P b]
+    s.portLen = 0.1215; s.portDia = 0.0386;                                               // [F]
+    s.trumpetLen = 0.108; s.hornLen = 0.0505; s.hornRise = 0.028;                         // [F], [F], [E]
+    s.hornRpm = 9500;                      // [P c]
+    s.trumpetDia = 0.0506;                 // [F]
+    s.plenumVol = 0.0085; s.plenumLen = 0.340; s.airboxVol = 0.0022;                      // [E] behind and ahead of the filter
+    s.snorkelLen = 0.40; s.snorkelDia = 0.0671; s.ramGain = 0.7;                          // [E], [F], [E] past the steering head on either side
+    s.secondaryPortRpm = 0; s.tankGive = 0.4e-4; s.tankVoice = 0.6;                       // [E]
+
+    // --- Exhaust: 4 into 2 into 1 [E], two catalysts, a power valve, a silencer under the engine and a small one at the end [P c]
+    s.primaryDia = 0.0338; s.primaryLen = 0.460;                                          // [F]
+    s.secondaryDia = 0.0514; s.secondaryLen = 0.2925;                                     // [F]
+    s.collectorLen = 0.070; s.pipeDia = 0.0619; s.pipeLen = 0.0966;                       // [E], [F], [F]
+    s.catStart = 0.136; s.catLen = 0.070; s.catDia = 0.0831;                              // [F], [E], [F] one in each secondary
+    s.mufflerVol = 0.0082; s.mufflerWidth = 0.290; s.mufflerIn = 0.52; s.mufflerMid = 0.48;                 // [E] "huge", as Motorcycle.com has it
+    s.throughLen = 0.115; s.throughHoles = 0.22; s.transferLen = 0.060; s.transferDia = 0.0400;             // [E]
+    s.tips = 1; s.tipLen = 0.400; s.tipDia = 0.0624;                                      // [E], [E], [F] from the first silencer through the second
+    s.mufStart = 0.165; s.mufLen = 0.205; s.mufVol = 0.0021; s.subHoles = 0.30; s.subPacking = 900.0;       // [E] that second one
+    s.exhaustValveRpm = 7000;              // [E]
+    s.openTips = 1; s.openTailLen = 0.445; // [E]
+    s.subLen = 0; s.subVol = 0; s.airPump = 0;
+
+    // --- Cooling and oil ----------------------------------------------------------------------------------------------------
+    s.radiators = 1; s.radWidth = 0.400; s.radHeight = 0.280; s.radDepth = 0.036;         // [E]
+    s.radWater = 0.7e-3; s.ramShare = 0.30; s.waterPump = 1.9e-3; s.hoseVol = 0.25e-3;    // [E]
+    s.coolantVol = 0.0029; s.coolantAir = 0.35e-3; s.thermostatOpen = 354.15; s.thermostatFull = 367.15;    // [E]
+    s.oilVol = 0.0040;                     // [P a]
+    s.oilFlowRef = 6.0e-4; s.oilCoolMin = 10.0; s.oilCoolMax = 330.0; s.oilWater = 160.0; // [E]
+
+    // --- Motorcycle -----------------------------------------------------------------------------------------------------
+    s.mass = 197.0 + 80.0;                 // [P a] kerb + rider
+    s.cd = s.cdWing = 0.56; s.frontal = 0.62;               // [E] as the Ducati, with the rider down behind the screen
+    s.tyreRadius = 0.3257;                 // [D] from the speeds in every gear [e]
+    const double gears[6] = {45.0 / 17, 46.0 / 22, 38.0 / 22, 33.0 / 22, 34.0 / 25, 29.0 / 23};             // [P a], and they fit [e]
+    for (int k = 0; k < 6; ++k) s.gears[k] = gears[k];
+    s.primaryGear = 76.0 / 46; s.finalDrive = 45.0 / 17;    // [P a]
+    s.rearWeight = 0.50; s.wheelbase = 1.441; s.cgHeight = 0.64;                          // [D] 46.2 % [P c] without the rider; [P b]; [E]
+    s.wheelies = true;
+    s.downforce = 0.0; s.drivenBrake = 0.08;                                              // [E]
+    s.tyreGrip = 1.45;                     // [E]
+    s.wheelInertia = 0.32; s.gearInertia = 0.0012; s.driveline = 0.93; s.clutchTorque = 240;                // [E]; the model counts two wheels
+    s.shiftTime = 0.070;                   // [E] with the quick-shifter
+    s.launchRpm = 9000;                    // [P a]
+    s.kickdownRpm = 8500; s.strollUp = 4600; s.strollDown = 2600;                         // [E]
+    s.quickest = 60000; s.jitter = 5.0;    // [E] a crank as light as this one
+    s.biteRpm = 2200; s.biteRise = 6000; s.gripRpm = 2800; s.dragRpm = 1650;              // [E]
+
+    // --- The engine is part of the frame [P c] -------------------------------------------------------------------------------
+    s.mountMass = 92;                                                                     // [E]
+    const double I[3] = {2.3, 3.8, 3.4}, k[3] = {1.8e6, 2.6e6, 1.8e6}, twist[3] = {9e4, 1.4e5, 1.4e5};      // [E]
+    for (int j = 0; j < 3; ++j) { s.mountInertia[j] = I[j]; s.mountStiff[j] = k[j]; s.mountTwist[j] = twist[j]; }
+    s.blockVoice = 1.6;                    // [E] a thin fairing around it
+    s.fuelRON = 98.0;                      // [P a]
+    s.knockLimited = true;                 // [D] 13.3 to 1
+    return s;
+}
+
+// Published figures of the S 1000 RR, for validation only
+struct S1000rrData {
+    static constexpr double powerKW = 152.0, powerRpm = 13500.0, torqueNm = 113.0, torqueRpm = 11000.0;          // (a)
+    static constexpr double broadNm = 100.0, broadLo = 5500.0, broadHi = 14500.0;                                // (b) at least so much from here to there
+    // Cycle World's dynamometer, August 2019: 182.65 hp at 13,580 rpm and 77.06 lb-ft at 11,040 at the rear wheel
+    static constexpr double wheelKW = 136.2, wheelRpm = 13580.0, wheelNm = 104.5, wheelNmRpm = 11040.0;
+    static constexpr double wheelShare = wheelKW / powerKW;                                                       // [D]
+    static constexpr double to200 = 6.55, quarter = 10.12, topSpeed = 317.7;                                      // (e) s, s, km/h with the 299 km/h limiter removed
+};
+
+inline EngineSpec specOf(Machine m) { return m == Machine::Miata ? miataK24() : m == Machine::V4r ? panigaleV4R() : m == Machine::S1000rr ? bmwS1000RR() : EngineSpec{}; }
 
 // What is known about the Miata's results, for validation only. Only the power at the wheels was published for this very car.
 struct MiataData {
@@ -493,6 +624,10 @@ struct CylLayout {
     int fireIndex;   // position in the firing order
 };
 
+// Four into two: cylinders that fire half a cycle apart share a secondary, so that neither blows into the other's open valves.
+// In line that is the outer pair and the inner one, on the Ducati each bank's
+inline int secondaryOf(const EngineSpec& s, int i) { return s.banks > 1 ? i % s.banks : i == 0 || i == 3 ? 0 : 1; }
+
 inline CylLayout cylLayout(const EngineSpec& s, int i) {
     CylLayout c{i % s.banks, i / s.banks, 0};
     for (int k = 0; k < s.cylinders; ++k)
@@ -510,7 +645,7 @@ inline double fireAngle(const EngineSpec& s, int i) {
 
 // Crank pin angle of throw t, measured from vertical in the direction of rotation, at theta = 0.
 inline double pinAngle0(const EngineSpec& s, int t) {
-    return -0.5 * s.bankAngle * kDeg - fireAngle(s, s.banks * t);
+    return (s.lean - 0.5 * s.bankAngle) * kDeg - fireAngle(s, s.banks * t);
 }
 
 }  // namespace v10

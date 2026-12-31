@@ -13,7 +13,7 @@ struct Snapshot {
     double th[v10::Engine::kMass]{};
     struct Cyl {
         double phi, x, p, T, inLift, exLift, flameR, Tb, burned, heat, tHead, tPiston, tLiner, tExV, spark, knock;
-        bool burning, floating;
+        bool burning, floating, inHigh;
         v10::Cylinder::Cycle last;
     } cyl[kMaxCyl];
     int cells = 0;
@@ -44,7 +44,7 @@ inline void capture(const v10::Engine& e, Snapshot& s, std::vector<float>& peak,
     s.throttle = e.ecu.throttle;
     for (int i = 0; i < e.spec.cylinders; ++i) {
         const v10::Cylinder& c = e.cyl[i];
-        s.cyl[i] = {c.phi, c.x, c.pressure(), c.T, c.inV.y, c.exV.y, c.flameR, c.Tb, c.m0 > 0 ? c.mb / c.m0 : 0, c.heatRate, c.TwHead, c.TwPiston, c.TwLiner, c.TwExV, e.ecu.spark[i], c.knockAmp, c.burning, c.inV.floating || c.exV.floating, c.last};
+        s.cyl[i] = {c.phi, c.x, c.pressure(), c.T, c.inV.y, c.exV.y, c.flameR, c.Tb, c.m0 > 0 ? c.mb / c.m0 : 0, c.heatRate, c.TwHead, c.TwPiston, c.TwLiner, c.TwExV, e.ecu.spark[i], c.knockAmp, c.burning, c.inV.floating || c.exV.floating, c.inHigh, c.last};
         for (int k = 0; k < 2; ++k) s.bearing[i][k] = e.bearing[i][k];
     }
     const std::vector<v10::Pipe>& out = ref ? *ref : e.net.pipes;

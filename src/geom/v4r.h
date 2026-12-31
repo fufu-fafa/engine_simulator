@@ -1,5 +1,5 @@
 #pragma once
-#include "assembly.h"
+#include "bike.h"
 #include "../core/kinematics.h"
 
 // Where things are in and around the Desmosedici Stradale R, for all its part families. X points to the left of the
@@ -35,10 +35,6 @@ struct V4rLines {
     static bool chainDrives(int b, int exhaust) { return b ? exhaust != 0 : exhaust == 0; }      // front: the intake cam; rear: the exhaust cam
 };
 
-// Outlines given as (y, z), extruded along +X
-inline const Xform kAlongX{{0, 1, 0}, {0, 0, 1}, {1, 0, 0}, {}};
-std::vector<Vec2> spur(int teeth, float module, float phase);                       // straight-cut gear with a tooth at the angle phase
-float meshPhase(int teethA, float phaseA, int teethB, Vec2 a, Vec2 b);              // phase of gear B at b that lets it mesh with A at a
 // Outline of a closing lobe in the camshaft's own frame, at theta = 0, as (y, z): wherever the closing rocker's pad has to be
 // for the opening lobe to have its way, the lobe reaches just up to it. at: shaft angle of full lift; turn: 1 or -1, its sense
 std::vector<Vec2> closingOutline(const Datums& d, const v10::CamProfile& cam, bool exhaust, const Xform& bank, float at, float turn);

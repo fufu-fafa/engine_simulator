@@ -53,7 +53,8 @@ private:
     v10::Rng rng_;
     double fanAngle_[3]{};
     float shaft_ = 0;
-    double out_ = 0, hub_ = 0;             // gearbox output shaft, and the Ducati's clutch hub, rad
+    double out_ = 0, hub_ = 0;             // gearbox output shaft, and a motorcycle's clutch hub, rad
+    float slide_[2]{};                     // the BMW's two shift sleeves, 0 on the mild lobes .. 1 on the sharp ones
 };
 
 }  // namespace app

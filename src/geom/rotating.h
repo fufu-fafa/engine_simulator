@@ -15,5 +15,7 @@ Mesh valveMesh(float dia, float stem, float len);               // face at y = 0
 std::vector<Vec2> lobeOutline(const v10::CamProfile& cam, const Datums& d);      // nose along +x
 std::vector<Vec2> sprocket(float pitch, int teeth, float& pr);  // pr: receives the pitch radius
 std::vector<Vec2> circle(float r, int n, Vec2 c = {});
+// Chain of bank b in the plane x with its links and guides, round the crank's sprocket and those of both camshafts; cp: its pitch
+void timingChain(BuildContext& c, int b, float x, float cp, float rCrank, float rCam, float teeth);
 
 }  // namespace geo
