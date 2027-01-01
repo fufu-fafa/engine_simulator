@@ -31,6 +31,7 @@ int main(int argc, char** argv) {
     if (spec.machine == Machine::Miata) pos = front ? P3{2.6, 1.2, 0.8} : P3{-4.5, 0.9, 1.6};
     if (spec.machine == Machine::V4r) pos = front ? P3{-0.8, 1.0, 2.4} : P3{-1.2, 0.6, -2.2};
     if (spec.machine == Machine::S1000rr) pos = front ? P3{0.8, 1.0, -2.4} : P3{1.2, 0.6, 2.5};
+    if (spec.machine == Machine::Ca2006) pos = front ? P3{2.4, 1.0, 0.9} : P3{-2.3, 0.9, 1.6};
     auto e = std::make_unique<Engine>(spec);
     Acoustics ac(e->spec, e->rate);
     LoudnessRider ride;
@@ -69,7 +70,7 @@ int main(int argc, char** argv) {
         run(0.6, [&](double) { if (e->rpm() > e->spec.startedRpm - 40) e->ctl.starter = false; });
         run(2.6, [&](double) { if (e->rpm() > e->spec.startedRpm - 40) e->ctl.starter = false; });
         for (double p : {0.35, 0.6, 1.0}) { run(0.35, [&](double) { e->ctl.pedal = p; }); run(1.3, [&](double) { e->ctl.pedal = 0; }); }
-        run(6.5, [&](double u) { e->ctl.mode = LoadMode::DynoHold; e->ctl.pedal = 1; e->ctl.dynoRpm = lerpv(1800.0, e->spec.fuelCut - 400, u); });
+        run(6.5, [&](double u) { e->ctl.mode = LoadMode::DynoHold; e->ctl.pedal = 1; e->ctl.dynoRpm = lerpv(spec.machine == Machine::Ca2006 ? 6000.0 : 1800.0, e->spec.fuelCut - 400, u); });
         run(3.2, [&](double) { e->ctl.mode = LoadMode::Neutral; e->ctl.pedal = 0; });
     }
     FILE* f = std::fopen(path.c_str(), "wb");

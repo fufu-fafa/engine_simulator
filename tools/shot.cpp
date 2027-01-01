@@ -20,7 +20,7 @@ int main(int argc, char** argv) {
     v10::EngineSpec spec;
     std::vector<std::pair<std::string, std::string>> set;
     ViewOptions v; Camera cam;
-    for (int i = 1; i + 1 < argc; ++i) if (!std::strcmp(argv[i], "-car")) spec = !std::strcmp(argv[i + 1], "miata") ? v10::miataK24() : !std::strcmp(argv[i + 1], "v4r") ? v10::panigaleV4R() : !std::strcmp(argv[i + 1], "s1000rr") ? v10::bmwS1000RR() : spec;
+    for (int i = 1; i + 1 < argc; ++i) if (!std::strcmp(argv[i], "-car")) spec = !std::strcmp(argv[i + 1], "miata") ? v10::miataK24() : !std::strcmp(argv[i + 1], "v4r") ? v10::panigaleV4R() : !std::strcmp(argv[i + 1], "s1000rr") ? v10::bmwS1000RR() : !std::strcmp(argv[i + 1], "ca2006") ? v10::cosworthCA2006() : spec;
     const std::vector<Preset>& views = presets(spec.machine);
     cam = views[1].cam;
     std::vector<std::string> shots;                    // several views from one build: "name:preset"

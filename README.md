@@ -3,8 +3,9 @@
 A real-time simulation of a 4.8-litre, 72-degree V10 built to the published specification of the Lexus LFA's
 1LR-GUE, with its intake, exhaust, cooling, oil and drivetrain. A second program, `k24sim`, does the same for a Mazda
 Miata with a Honda K24 in it, after a [track car that really was built](#the-miata), a third, `v4rsim`, for the desmodromic V4 of
-the [Ducati Panigale V4 R](#the-panigale), and a fourth, `s1000rrsim`, for the in-line four with ShiftCam of the
-[BMW S 1000 RR](#the-s-1000-rr). Written in C++20. The 3D model, the physics
+the [Ducati Panigale V4 R](#the-panigale), a fourth, `s1000rrsim`, for the in-line four with ShiftCam of the
+[BMW S 1000 RR](#the-s-1000-rr), and a fifth, `ca2006sim`, for a Formula One engine, the 2.4-litre
+[Cosworth CA2006](#the-ca2006) that turned 20,000 rpm in the Williams FW28. Written in C++20. The 3D model, the physics
 and the sound are all generated from one table of dimensions for each machine ([src/core/spec.h](src/core/spec.h)): there are
 no meshes, textures or recordings in this repository.
 
@@ -20,6 +21,7 @@ cmake --build build -j
 ./build/k24sim      # the Miata
 ./build/v4rsim      # the Panigale V4 R
 ./build/s1000rrsim  # the S 1000 RR
+./build/ca2006sim   # the Cosworth CA2006
 ```
 
 Press **E** to start the engine and hold **Space** for full throttle. **?** lists every key. `--no-audio` runs it silently.
@@ -30,7 +32,7 @@ Things worth trying:
 - *Exhaust* with *Pressure waves* at 1/100: the blue and red bands are real rarefaction and compression waves.
 - *Exhaust*, in the left panel, swaps the whole system while the engine runs. *Race* fits freer catalysts, or none, and
   straight-through silencers; *Straight* leaves nothing but open pipe. Mind the volume. *Headers and map to match* adds headers and
-  an engine map made for whichever exhaust is fitted: run a *Sweep* with it and without.
+  an engine map made for whichever exhaust is fitted: run a *Sweep* with it and without. (The CA2006 has open pipes and nothing to swap.)
 - *Sweep* runs a full-load dyno pull and draws it against the published figures, with the metal at its steady
   temperature for every speed.
 - *Road*: hold the brake, open the throttle, release the brake for a launch. The *Clutch* slider follows the gearbox; drag
@@ -45,6 +47,9 @@ Things worth trying:
 - In `s1000rrsim`, *ShiftCam* at 1/200: hold it at 8,800 rpm on the *Dyno*, full throttle, then raise the speed past 9,000. Two sleeves
   jump along the intake camshaft and put the sharp lobes over the valves; 500 rpm later the funnels lift off the throttles. *Build* moves
   either changeover.
+- In `ca2006sim`, *X-ray* shows what stands in for valve springs: a small piston on every valve, in a cup full of gas. Raise the rev limiter to
+  23,500 and open the throttle: only up there do the valves float.
+- Its *Road*, throttle wide open: the seven gears go in without a gap in the drive. *Timing gears* shows how the camshafts are turned.
 
 ## What is simulated
 
@@ -78,6 +83,16 @@ The S 1000 RR has 29 pipes and chambers (233 cells) and seven masses. It shares 
   cylinder changes over while its valves are shut, as the sleeve on the camshaft can only move then.
 - **Valve springs**, unlike the Ducati: with the limiter raised far enough its valves do float.
 - **A silencer of two chambers under the gearbox and a small packed one at the end** of the pipe behind it.
+
+The CA2006 has 31 pipes and chambers (246 cells) and seven masses. What is its own:
+
+- **Gas for valve springs.** It follows its isentrope, so it pushes the harder the further a valve is open. A valve is open for 2.6 thousandths of a
+  second at 20,000 rpm: its motion is worked out to the second order in time, along the true shape of the lobe.
+- **Injectors above the trumpets**, whose spray cools the air all the way down to the valves.
+- **A light crank and no flywheel.** The free engine goes from idle to 19,000 rpm in 0.14 s. The limiter times the crank from firing to firing to
+  see it coming.
+- **A seamless gearbox**: the next gear is in before the last has let go, the clutch slips for a moment, and only the spark waits. Where braked
+  wheels would drag the light engine down, an anti-stall throws the clutch open.
 
 ## How close is it?
 
@@ -296,6 +311,50 @@ The real motorcycle stops at 299 km/h by agreement among the makers; this one do
 what the gearbox and the castings look like inside and how the camshaft's sleeves are divided is not published: they are drawn to
 fit around the known layout. There is no recording of it here to compare its sound with.
 
+### The CA2006
+
+The CA2006 is the 2.4-litre V8 that Cosworth built for the 2006 season, and the first Formula One engine to turn 20,000 rpm on the track.
+The car around it is the only one that raced it, the Williams FW28. Bore, stroke, rods, compression, valve sizes and angles, power and torque
+come from Derek Taulbut's notes on Grand Prix engines, the firing order and the loads at 20,000 rpm from Race Engine Technology, weights from a
+piston and a rod of its successor on the scales. The rules of that year give the bore spacing and the height of the crank above the floor,
+ask for two intake and two exhaust valves to a cylinder, and allow neither variable valve timing nor variable trumpets.
+
+| | Published | Simulated |
+| --- | --- | --- |
+| Power at 19,250 rpm | 563 kW (755 hp) | 557 kW |
+| Peak torque | 291 N m at 17,000 rpm | 291 N m near 16,500 rpm (289 at 17,000) |
+| Piston's acceleration at 20,000 rpm | 10,616 g | 10,616 g |
+| Pull of a piston on its rod at 18,000 rpm | "about 2.5 tons" | 2.45 tonnes |
+| 0 to 100 km/h | 1.7 s | 2.3 s |
+| 0 to 200 km/h | 3.8 s | 4.2 s |
+| 0 to 300 km/h | 8.6 s | 8.9 s |
+
+The first two rows are not predictions: ports, trumpets, headers and cam timing are secret, so they were fitted to them, within what leaves the
+valves clear of the pistons and what can be laid out beside the engine. The acceleration is one: it follows from stroke and rod alone. The three
+times are those quoted for a Renault R26 of the same season; nobody published any for the Williams. What was not fitted:
+
+- **The valves follow their cams up to 22,000 rpm** on gas of 11 bar, squeezed to 23 at full lift; some 10 and 20 are said to be usual. With the
+  springs of a road car they would float from 12,900 rpm. (Steel as strong as the gas would do as well here, since the simulated
+  springs neither weigh anything nor break.)
+- **The spark** has to come 50 degrees before dead centre at 19,000 rpm, or a wide and shallow chamber like this one would not burn out in time.
+- **It shakes from side to side only**, twice a turn. The flat crank balances everything else: up and down there is next to nothing.
+- **It sounds of even orders only.** Each bank fires as evenly as an in-line four and has a pipe of its own. With all cylinders alike nothing
+  else is left; with their small differences 93 to 99 % is, from 13,000 rpm up. Just behind the pipes it reaches 144 dB.
+- **The gearbox keeps pulling.** In a change up at 18,600 rpm the engine is down to its new speed after 4 ms, and what it gives up on the way drives
+  the car: over 100 ms the drive is 15 % stronger than before the change. A gearbox that opens its clutch would lose two thirds of it.
+
+Where it strays: it needs 0.6 s more to 100 km/h. That is the tyres, not the engine: their grip is an estimate. The torque
+dips to 265 N m at 15,000 rpm, and the power creeps on to 568 kW at 19,750 rpm where the real curve has its peak at 19,250.
+
+There is one exhaust only, open pipes, as there was nothing else on the car. The idle, near 4,000 rpm, is as high as it is because next to no
+flywheel carries the engine from one firing to the next. The radiators cool it in the wind; standing still it needs the garage's blowers, and
+without either it boils in spite of its pressure cap. A gear that would take the engine past its limit is turned down.
+
+What the inside of the gearbox and the castings look like, how the compliant gears in the camshaft drive are made, where tanks and coolers sit and
+how the headers run is not published: they are drawn to fit around the known layout. Nor is the car's drag known, or any of its gears.
+
+### What is left out
+
 Known simplifications: gas flow is one-dimensional, so there is no swirl or tumble field; each cylinder has two gas
 zones, not a resolved flame; metal temperatures are lumped except along the exhaust; the castings are
 original shapes drawn around the published layout, not measurements of the real parts. The firing order
@@ -310,19 +369,19 @@ src/core     physics, no graphics dependency
 src/geom     procedural geometry: signed-distance castings, sweeps, pipe routing
 src/render   OpenGL 4.1 renderer
 src/app      window, panels, simulation thread, audio
-tools        dyno, cam and throttle calibration, parameter fitting, WAV and screenshot rendering; -car miata, v4r or s1000rr for the others,
+tools        dyno, cam and throttle calibration, parameter fitting, WAV and screenshot rendering; -car miata, v4r, s1000rr or ca2006 for the others,
              -race or -straight for the other exhausts, -matched for headers and map to go with them (dyno: -race 1 -matched 1)
 tests        solver, engine, geometry, sound and robustness checks
 ```
 
-A fifth engine would need: a function like `miataK24()` in `src/core/spec.h` with its dimensions; an `EcuMap` in
+A sixth engine would need: a function like `miataK24()` in `src/core/spec.h` with its dimensions; an `EcuMap` in
 `src/core/ecu.cpp`, filled in with `tools/calibrate` (cam timing) and `tools/airmap` (air), and an `ExhaustMatch` for each exhaust from `tools/match`; a branch in
 `Engine::build` if its pipes are laid out differently, and one in `src/core/layout.h` for where things are; the castings and
 pipes in `src/geom`, where crank, pistons, valve gear and chains already follow the spec; and a program of its own in
 `CMakeLists.txt`, three lines like those of `k24sim`. Another motorcycle can share a good deal: the gas network of the two there are, and
-`src/geom/bike.h` with intake, gearbox, chain and radiator.
+`src/geom/bike.h` with intake, gearbox, chain and radiator. An engine that raced with one exhaust sets `bare` and needs no `ExhaustMatch`.
 
-On an M1 MacBook Air the full solver takes about 70 % of one core at 60 frames a second, those of the Miata and the motorcycles about half of that. If the processor becomes too
+On an M1 MacBook Air the full solver takes about 70 % of one core at 60 frames a second, those of the other machines about half of that. If the processor becomes too
 busy or too hot to keep up, the solver drops to 32,000 steps a second in mid-run, carrying the whole state over
 (*Solver* in the left panel). Torque stays within about 1 %.
 
@@ -378,5 +437,21 @@ The S 1000 RR: [BMW's rider's manual, May 2020](https://manuals.bmw-motorrad.com
 Of the engine before it: [rods](https://www.ebay.co.uk/itm/404441456133) as sold for it, its camshafts at [Urge Designs](https://urgedesigns.com/jrrk-camshafts/)
 and [s1000rrforum.com](https://www.s1000rrforum.com/threads/cam-specs-for-s1000rr.8134/), these three only as a search engine quotes them.
 
+The CA2006: Derek Taulbut's [note 108](https://www.grandprixengines.co.uk/Note_108.pdf) on this engine (dimensions, power, torque);
+Race Engine Technology's dossier, by way of [F1technical](https://www.f1technical.net/features/18858) and
+[Yahoo](https://uk.news.yahoo.com/race-engine-technology-cosworth-2-4-litre-v8-072524401.html) (valves, firing order, loads); the FIA's
+[technical regulations for 2006](https://argent.fia.com/web/fia-public.nsf/035E7BF2DE8E684CC12573290033747B/$FILE/07F1_TECHNICAL_REGULATIONS.pdf?Openelement=);
+Modatek's [comparison with the DFV](https://modatek.co.uk/comparing-cosworth-formula-1-engines/), and the
+[piston](https://modatek.co.uk/product/ca2010-formula-1-piston/), [rod](https://modatek.co.uk/product/mtk0074-cosworth-ca2010-formula-1-connecting-rod/) and
+[trumpet](https://modatek.co.uk/product/ca2010-inlet-trumpet/) of the CA2010 that they sell; Cosworth on
+[the CA2006](https://au.motorsport.com/f1/news/cosworth-launches-2006-campaign/1298463/) and
+[the CA2010](https://www.sportnetwork.net/main/s107/st155786.htm); [MotoIQ's photographs](https://motoiq.com/cosworth-ca-f1-2-4l-v-8/) (headers, tank, pumps);
+[Auto123](https://www.auto123.com/en/news/f1-technique-how-to-start-a-formula-1-engine-part-1/35675/) on starting an engine of these rules; posters at F1technical on
+[cam timing](https://www.f1technical.net/forum/viewtopic.php?t=22062) and [the pressure of the gas](https://www.f1technical.net/forum/viewtopic.php?t=15385);
+[the engine](https://en.wikipedia.org/wiki/Cosworth_TJ_/_CA_engine) and [the car](https://en.wikipedia.org/wiki/Williams_FW28) at Wikipedia;
+[the FW28's launch](https://newatlas.com/the-launch-of-the-williams-f1-fw28/5100/); the times of the
+[R26](https://automobile.fandom.com/wiki/Formula_One_car). Note 108, F1technical, Auto123 and the R26's
+times were read only as a search engine quotes them.
+
 Third-party code, each under its own licence in `third_party/`: Dear ImGui, meshoptimizer, stb_image_write.
-Not affiliated with Toyota, Lexus, Yamaha, Honda, Ducati, BMW or anyone else named here.
+Not affiliated with Toyota, Lexus, Yamaha, Honda, Ducati, BMW, Cosworth, Williams, Formula One or anyone else named here.

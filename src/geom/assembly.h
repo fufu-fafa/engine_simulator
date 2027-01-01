@@ -45,7 +45,8 @@ struct Datums {
     // finger that pivots outboard of the valve, on the K24 a rocker on a shaft near the spark plugs. out points from the
     // valve towards the pivot, pad is where the cam presses. The Ducati has fingers like the LFA's to open the valves, and
     // no springs: a second rocker with a fork under the valve's collar follows a lobe of its own and pulls the valve shut.
-    // The BMW has fingers like the LFA's too, and two lobes side by side for every intake valve.
+    // The BMW has fingers like the LFA's too, and two lobes side by side for every intake valve. The Cosworth has them as well, and
+    // its valves also lean apart along the crank, as if set on a sphere.
     struct Valve { Vec3 seat, axis, tip, out, pivot, cam; };
     Valve valve(int k) const;
     bool rockers = false, desmo = false;
@@ -62,6 +63,7 @@ struct Datums {
     float railU = 0.112f;                              // cover joint above the deck
     float frontX, rearX;
     float springAt = 0.0578f, springLen = 0.0347f;     // valve springs: seat, metres up the stem from the valve's face, and length with the valve shut
+    float splay = 0;                                   // how far each valve leans away from its twin along the crank, rad
     float slide = 0;                                   // ShiftCam: how far its sleeves move along the shaft, which is how far a valve's two lobes are apart
     bool turned = false;                               // the exhaust side is at -Z, not at +Z: the one bank stands as a left-hand one would
     float camEnd = 0.011f;                             // the last cam bearings sit this far inside the ends of the head
@@ -152,6 +154,11 @@ void buildS1000rrRotating(BuildContext& c);
 void buildS1000rrBlock(BuildContext& c);
 void buildS1000rrExhaust(BuildContext& c);
 void buildS1000rrSystems(BuildContext& c);
+void buildCa2006Rotating(BuildContext& c);
+void buildCa2006Block(BuildContext& c);
+void buildCa2006Intake(BuildContext& c);
+void buildCa2006Exhaust(BuildContext& c);
+void buildCa2006Systems(BuildContext& c);
 void floorPart(BuildContext& c);                  // what everything stands on
 
 // The engine s with the headers made for exhaust f. It serves as a map of its pipes only: they have their own lengths, but the cells

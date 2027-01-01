@@ -70,7 +70,30 @@ static const std::vector<Preset>& s1000rrPresets() {    // the front of the bike
     return list;
 }
 
+static const std::vector<Preset>& ca2006Presets() {     // the front of the car is +X, its right side +Z
+    static const std::vector<Preset> list = [] {
+        std::vector<Preset> p;
+        const ViewOptions v;
+        p.push_back({"Whole powertrain", "Powertrain", cam({-0.02f, 0.02f, 0.0f}, 2.42f, 0.34f, 2.75f), v});
+        ViewOptions b = v; b.show[gCooling] = false;                  // the radiators stand right in the way, in front of either side
+        p.push_back({"Engine", "Engine", cam({-0.02f, 0.15f, 0.0f}, 0.82f, 0.26f, 1.90f), b});
+        ViewOptions x = b; x.xray = true; x.show[gOil] = false;
+        p.push_back({"X-ray", "X-ray", cam({0.0f, 0.13f, 0.0f}, 0.75f, 0.24f, 1.30f), x});
+        ViewOptions c = v; c.section = true; c.sectionAxis = 0; c.sectionPos = 0.4142f;
+        p.push_back({"Cross-section", "Section", cam({0, 0.14f, 0.0f}, 0.14f, 0.10f, 1.25f), c});
+        ViewOptions l = v; l.section = true; l.sectionAxis = 1; l.sectionPos = 0.5f;
+        p.push_back({"Along the bank", "Bank", cam({0, 0.12f, 0.08f}, 1.42f, -0.16f, 1.15f), l});
+        p.push_back({"Exhaust", "Exhaust", cam({-0.16f, 0.12f, 0.12f}, 1.95f, 0.20f, 1.45f), v});
+        p.push_back({"Timing gears", "Gears", cam({0.20f, 0.10f, 0.0f}, 0.22f, 0.10f, 0.95f), x});
+        ViewOptions e = b; e.explode = 1;
+        p.push_back({"Exploded", "Exploded", cam({0.00f, 0.42f, 0.0f}, 0.92f, 0.18f, 3.2f), e});
+        return p;
+    }();
+    return list;
+}
+
 const std::vector<Preset>& presets(v10::Machine m) {
+    if (m == v10::Machine::Ca2006) return ca2006Presets();
     if (m == v10::Machine::S1000rr) return s1000rrPresets();
     if (m == v10::Machine::Miata) return miataPresets();
     if (m == v10::Machine::V4r) return v4rPresets();

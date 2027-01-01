@@ -50,6 +50,18 @@ Datums::Datums(const EngineSpec& s) : cylinders(s.cylinders), banks(s.banks), th
         frontX = half + 0.004f; rearX = -half - 0.004f;
         return;
     }
+    if (s.machine == Machine::Ca2006) {
+        // A flat chamber, valves 18 degrees apart and 6 along the crank, gas springs in place of coils, steep ports out of a wide vee
+        splay = float(3.0 * v10::kDeg); camEnd = 0.0110f;
+        stemLen = 0.0900f; finger = 0.0325f; padOff = 0.0115f; camR = 0.0130f; padH = 0.0045f;
+        roof = 0.0072f * B / 0.098f; railU = 0.0900f;
+        const float w = 0.4f + 0.6f * B / 0.098f;
+        inFlange = {0, deck + 0.058f, -0.0800f * w}; inDir = normalize({0, 0.74f, -0.67f});
+        exFlange = {0, deck + 0.040f, 0.0760f * w}; exDir = normalize({0, 0.36f, 0.93f});
+        ratio = finger / (finger - padOff);
+        frontX = half + 0.004f; rearX = -half - 0.004f;
+        return;
+    }
     ratio = finger / (finger - padOff);
     const float k = B / 0.088f;
     roof *= k;
@@ -74,6 +86,7 @@ Datums::Valve Datums::valve(int k) const {
     const float sx = k & 1 ? -1.0f : 1.0f, q = B / 0.088f, ang = in ? inAng : exAng, w = in ? -0.0168f * q : 0.0205f * q, x = sx * (in ? 0.0190f : 0.0165f) * q;
     Valve v;
     v.axis = {0, std::cos(ang), in ? -std::sin(ang) : std::sin(ang)};
+    if (splay > 0) v.axis = normalize(v.axis + Vec3{sx * std::tan(splay), 0, 0});
     v.seat = {x, deck + roof - std::fabs(w - 0.002f) * std::tan(ang), w};
     v.tip = v.seat + v.axis * stemLen;
     v.out = in ? Vec3{0, -std::sin(ang), -std::cos(ang)} : Vec3{0, -std::sin(ang), std::cos(ang)};
@@ -122,8 +135,10 @@ Assembly buildAssembly(const EngineSpec& s, const v10::Engine& e, const std::fun
                                  {buildV4rExhaust, "Bending the exhaust", 0.14f}, {buildV4rSystems, "Fitting clutch, radiators and chain", 0.12f}};
     static const Family s1000rr[] = {{buildS1000rrBlock, "Casting the crankcase and the cylinder head", 0.36f}, {buildS1000rrRotating, "Forging the crankshaft, grinding two sets of lobes", 0.18f}, {buildBikeIntake, "Moulding the air box", 0.16f},
                                      {buildS1000rrExhaust, "Bending the header", 0.14f}, {buildS1000rrSystems, "Fitting gearbox, radiators and chain", 0.12f}};
-    static_assert(std::size(lfa) == std::size(miata) && std::size(lfa) == std::size(v4r) && std::size(lfa) == std::size(s1000rr));
-    const Family* fam = s.machine == Machine::Miata ? miata : s.machine == Machine::V4r ? v4r : s.machine == Machine::S1000rr ? s1000rr : lfa;
+    static const Family ca2006[] = {{buildCa2006Block, "Casting the crankcase and the cylinder heads", 0.36f}, {buildCa2006Rotating, "Forging the crankshaft, cutting the timing gears", 0.18f}, {buildCa2006Intake, "Laying up the air box", 0.16f},
+                                    {buildCa2006Exhaust, "Bending the headers", 0.14f}, {buildCa2006Systems, "Fitting gearbox, pumps and radiators", 0.12f}};
+    static_assert(std::size(lfa) == std::size(miata) && std::size(lfa) == std::size(v4r) && std::size(lfa) == std::size(s1000rr) && std::size(lfa) == std::size(ca2006));
+    const Family* fam = s.machine == Machine::Miata ? miata : s.machine == Machine::V4r ? v4r : s.machine == Machine::S1000rr ? s1000rr : s.machine == Machine::Ca2006 ? ca2006 : lfa;
     constexpr size_t kN = std::size(lfa), kExhaust = 3;
     std::array<Assembly, kN + 3> part;       // the last three: the exhaust once more, behind headers that match each kind of it
     std::mutex m;
@@ -143,7 +158,7 @@ Assembly buildAssembly(const EngineSpec& s, const v10::Engine& e, const std::fun
             while (next + 1 < kN && finished[next]) ++next;
             if (progress) progress(done, fam[next].text);
         });
-    for (int f = 0; f < 3; ++f)
+    for (int f = 0; f < 3 && !s.bare; ++f)
         pool.emplace_back([&, f] {
             const v10::ExhaustFit fit = v10::ExhaustFit(f);
             const EngineSpec m = s.fitted(fit, true);
@@ -179,7 +194,8 @@ Assembly buildAssembly(const EngineSpec& s, const v10::Engine& e, const std::fun
                                      "left intake camshaft", "left exhaust camshaft", "chain inner links", "chain outer links", "chain guide", "flywheel and clutch", "cylinder liners", "valve guides and seats", "spark plugs", "catalyst bricks", "muffler internals",
                                      "bypass flap", "propeller shaft", "throttle plate", "crankshaft", "VTEC intake rocker", "VTEC exhaust rocker", "rocker shafts", "intake camshaft", "exhaust camshaft",
                                      "opening rocker, intake", "opening rocker, exhaust", "closing rocker, intake", "closing rocker, exhaust", "front intake camshaft", "front exhaust camshaft", "rear intake camshaft", "rear exhaust camshaft",
-                                     "gearbox gear", "gearbox input shaft", "movable horns", "filter panel", "primary idler", "camshaft caps", "alternator stator", "shift sleeves", "wet clutch, basket", "wet clutch, hub"};
+                                     "gearbox gear", "gearbox input shaft", "movable horns", "filter panel", "primary idler", "camshaft caps", "alternator stator", "shift sleeves", "wet clutch, basket", "wet clutch, hub",
+                                     "air springs", "follower shafts", "timing gears", "compliant gears", "pump gears", "carbon clutch, basket", "carbon clutch, hub", "bevel gears", "differential", "fuel injectors, overhead"};
     for (Part& p : a.parts) { p.tris = a.meshes[size_t(p.mesh)].tris(); for (const char* n : enclosed) p.hidden |= p.name == n; }
     return a;
 }

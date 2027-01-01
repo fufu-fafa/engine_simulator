@@ -10,6 +10,7 @@ struct Vehicle {
     double distance = 0;
     int gear = 0;                       // 0 = neutral
     int target = 0;
+    bool up = false;                    // the last change was from one gear to a higher one
     double shiftT = 1e9;                // time since the shift began
     double clutch = 0;                  // 0 open .. 1 closed
     double clutchPedal = 0;             // the driver's own foot, 0 off .. 1 pressed: opens the clutch further than the gearbox does
@@ -23,17 +24,22 @@ struct Vehicle {
     double airDrag = 0;                 // N, rolling resistance included
     bool wheelie = false;               // the front wheel all but off the ground
     bool launching = false;             // pulling away: grip is metered with the clutch, engine held at launch speed
+    bool caught = false;                // the anti-stall holds the clutch open until the revs have recovered
     double shiftTime = 0.20;            // s a gear change takes; as given in the spec
+    int gears = 6;                      // forward ones; likewise
 
     double ratio(const EngineSpec& s) const { return gear > 0 ? s.primaryGear * s.gears[gear - 1] * s.finalDrive : 0.0; }
     bool shifting() const { return shiftT < shiftTime; }
-    void request(int g) { if (g != gear && !shifting() && g >= 0 && g <= 6) { target = g; shiftT = 0; } }
+    void request(int g) { if (g != gear && !shifting() && g >= 0 && g <= gears) { up = gear > 0 && g > gear; target = g; shiftT = 0; } }
+
+    // The electronics of a seamless gearbox turn down a gear that would take the engine past its limit
+    bool refuses(const EngineSpec& s, int g) const { return s.seamless && g > 0 && g < gear && g <= s.gearCount && wheel * s.primaryGear * s.gears[g - 1] * s.finalDrive > s.fuelCut * kRpm; }
 
     // Returns the torque the driveline takes from the flywheel.
     double step(const EngineSpec& s, double engineW, double pedal, double Tamb, double dt) {
-        const bool was = shifting();
+        const bool was = shifting(), swift = s.seamless && up;           // seamless: on the way up, the next gear is in before the last has let go,
         shiftT += dt;
-        if (was && shiftT >= 0.45 * shiftTime && gear != target) gear = target;
+        if (was && (swift || shiftT >= 0.45 * shiftTime) && gear != target) gear = target;
         const double i = ratio(s), wg = wheel * i;
         // Clutch: opens for a shift, otherwise closes with engine speed so the car can pull away.
         double want = gear == 0 ? 0.0 : 1.0;
@@ -42,11 +48,15 @@ struct Vehicle {
             want = clampv((engineW / kRpm - 0.72 * bite) / (0.40 * bite), 0.0, 1.0);
             if (pedal < 0.02 && wg < s.dragRpm * kRpm) want = 0.0;
         }
-        if (shifting()) want = std::min(want, shiftT < 0.30 * shiftTime ? 0.0 : clampv((shiftT / shiftTime - 0.50) / 0.5, 0.0, 1.0));
+        // ... and the clutch stays shut: it slips until the engine has come down to the new speed, and what the engine gives up on the way drives the car
+        if (shifting() && !swift) want = std::min(want, shiftT < 0.30 * shiftTime ? 0.0 : clampv((shiftT / shiftTime - 0.50) / 0.5, 0.0, 1.0));
         staged = !manualClutch && gear == 1 && brake > 0.4 && pedal > 0.4 && v < 1.0;         // brake and throttle together: hold at launch speed
         if (staged) want = 0.0;
         want = std::min(want, 1.0 - clutchPedal);
-        clutch = lag(clutch, want, dt, 0.018);
+        // Braked wheels can drag a light engine down faster than a clutch opens
+        caught = s.antiStall > 0 && !manualClutch && engineW < (s.antiStall + (caught ? 300.0 : 0.0)) * kRpm;
+        if (caught) want = 0.0;
+        clutch = lag(clutch, want, dt, caught ? 0.004 : 0.018);
         const bool was2 = launching;
         launching = staged || (!manualClutch && gear == 1 && !shifting() && wg < 0.93 * engineW && wg < (s.launchRpm - 100) * kRpm && pedal > 0.4 && clutchPedal < 0.5);
         if (was2 && !launching) traction = std::max(traction, 0.80);

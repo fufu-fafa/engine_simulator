@@ -1,0 +1,128 @@
+WHAT TO IMPROVE NEXT
+Written 2027-01-01, at commit 880755b. Line numbers are from that commit.
+
+"Measured" means it was run on this code. "Read" means it was seen in the source
+but not measured.
+
+Order: the four bugs, then the mixture chemistry, then solver resolution, so the
+engines only have to be refitted once. Then the rest.
+
+
+1. BUGS
+   None of these should move the published full-load figures. Add a test for each.
+
+[ ] 1.1 Drag ignores altitude
+        src/core/vehicle.h:65 uses 353.0 / Tamb, which is sea-level air density.
+        The engine loses power up high, but the drag stays the same.
+        Fix: density = pAmb / (287.05 * Tamb), with pAmb passed into Vehicle::step.
+        At sea level that gives the same number as now.
+        src/core/thermal.cpp:13 (radiator air) has the same fault.
+        Measured top speed at 4,000 m, with only the drag corrected:
+                         now         corrected
+            LFA          259 km/h    297 km/h
+            Miata        247 km/h    251 km/h
+            V4 R         253 km/h    298 km/h
+            S 1000 RR    250 km/h    292 km/h
+
+[ ] 1.2 Coasting in gear creates energy
+        src/core/vehicle.h:73 multiplies the clutch torque by s.driveline in both
+        directions. On overrun it should divide, as the losses then add to the drag
+        on the wheels.
+        Measured: the engine absorbs 7 to 9 % more than the wheels give up.
+
+[ ] 1.3 Ring and skirt friction ignores the bore
+        src/core/engine.cpp:628 has fixed constants per cylinder (26, 235, 640), the
+        same for every bore and every machine.
+        Measured, LFA at 6,000 rpm: bore cut from 88 to 70 mm raises the friction
+        torque from 52.8 to 58.1 N m. It should fall.
+        Scale so that each machine's own bore still gives today's friction.
+
+[ ] 1.4 Engines on one thread share mount state
+        src/core/engine.cpp:981 keeps wPrev and alpha in static thread_local
+        variables. They belong in Engine, and reset() should clear them.
+        Measured peak roll moment, LFA at 6,000 rpm: 34 N m alone, 17,725 N m with a
+        second engine stepped on the same thread.
+        The app steps only one engine, so this mostly affects tools and tests.
+
+
+2. PHYSICS
+
+[ ] 2.1 Rich mixtures (needs a refit)
+        Measured at full load: torque peaks at lambda 0.96 to 0.98 on all four
+        engines. Real ones peak around 0.85 to 0.90.
+        Likely cause, not proven: burned gas is always stoichiometric products, and
+        fuel beyond the available air stays inert (src/core/cylinder.cpp:47) instead
+        of forming CO and H2.
+        Fix: equilibrium products as a function of mixture as well as temperature.
+        After that, tools/match could tune the fuel too.
+
+[ ] 2.2 Solver resolution (needs a refit)
+        Measured full-load torque in N m, cycle-to-cycle variation off:
+                                 32k     48k     96k    48k against 96k
+            LFA        3,000    400.8   406.0   412.5   -1.6 %
+            LFA        6,500    476.5   479.3   484.9   -1.2 %
+            LFA        8,700    443.7   449.1   453.7   -1.0 %
+            Miata      3,000    232.8   233.5   230.8   +1.2 %
+            Miata      5,500    258.5   259.6   254.2   +2.1 %
+            Miata      7,700    223.7   227.6   219.2   +3.8 %
+            V4 R       6,000     86.8    87.9    87.3   +0.6 %
+            V4 R      11,500    112.3   109.7   107.9   +1.7 %
+            V4 R      15,250    102.5   102.2   100.7   +1.5 %
+            S 1000 RR  6,000     96.5    96.2    95.5   +0.8 %
+            S 1000 RR  9,400    115.0   114.0   112.3   +1.5 %
+            S 1000 RR 13,500    105.5   106.4   104.6   +1.7 %
+        So some fitted dimensions are absorbing grid error.
+        96k needs GasNet::kMax (src/core/gasnet.h:58) raised from 1360; 4096 worked.
+        README.md:327 says the light solver stays "within about 1 %". It was up to
+        2.4 % off (V4 R at 11,500). Correct the text or the solver.
+
+[ ] 2.3 Pipe bends cost nothing
+        Read, and the README says so too. It flatters thin headers, which is why
+        tools/match has a limit on how thin they may be.
+        The router in src/geom already knows the bends; feed their losses back.
+        src/core must not depend on src/geom, so pass them in as numbers.
+
+[ ] 2.4 Turbulence depends only on piston speed
+        Read: src/core/cylinder.cpp:90. VTEC and ShiftCam lift therefore do not
+        change how fast the charge burns. Add an intake-flow or tumble term.
+
+[ ] 2.5 Metal heat capacities are the same for all machines
+        Read: src/core/thermal.cpp:87-90 (270, 320, 31 and 900 J/K for piston, liner,
+        exhaust valve and head). Warm-up is only roughly right on the motorcycles.
+        Derive them from the spec.
+
+
+3. ROAD MODEL
+   All read in src/core/vehicle.h, not measured.
+
+[ ] 3.1 Tyre grip has no temperature or load sensitivity (line 64)
+[ ] 3.2 Braking at the undriven wheels is not limited by their grip (lines 69-71)
+[ ] 3.3 No clutch heat or fade
+[ ] 3.4 No driveshaft twist, so no shunt when the throttle opens or shuts
+[ ] 3.5 No hills and no headwind
+[ ] 3.6 Tyres do not grow with speed. May explain part of the BMW's 311 km/h
+        against the measured 318
+    Leave cornering to car_simulator, which drive-v2 already uses.
+
+
+4. SOUND
+
+[ ] 4.1 All four engines share the block resonances (820, 1650, 2700, 5200 Hz) and
+        the 23-tooth chain whine: src/core/acoustics.cpp:27 and :115. Give each
+        machine its own
+[ ] 4.2 Knock is probably barely audible (read, not listened to): it only reaches the
+        block filters, and SourceFrame::knock (src/core/engine.h:48) is never used
+[ ] 4.3 No gear whine
+[ ] 4.4 No dry clutch rattle on the Ducati
+[ ] 4.5 Only the LFA was compared with a real recording. Find ones for the other three
+
+
+5. APP
+
+[ ] 5.1 Controller support
+[ ] 5.2 Overlay several dyno runs to compare setups
+[ ] 5.3 Full data logging; today only the dyno curve can be saved (dyno.csv)
+
+
+The project's own test suite was not run for this list. Run it before starting, to
+have a baseline.

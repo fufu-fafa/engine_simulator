@@ -13,6 +13,8 @@
 //   ones back, air box above and between them, exhaust collected behind the sump, one outlet on either side.
 //   BMW: across the bike too, but with X to its right and Z to the rear, for its timing chain is on the right. Cylinders lean
 //   ahead, throttles and air box behind and above them, exhaust down in front and back under the sump, one outlet on the right.
+//   Williams: laid out like the LFA, but behind the driver. The engine carries the gearbox, and that the rear axle; the air box reaches
+//   forward to the roll hoop, the headers sweep up and back to an outlet on either side, a radiator stands in each side pod.
 namespace v10 {
 
 struct P3 { double x, y, z; };
@@ -86,6 +88,22 @@ struct Layout {
             transaxle = {-0.200, -0.006, 0.1445};     // gearbox sprocket
             rearAxleX = 0;
             vent = {0.215, 0.230, -0.290};
+            return;
+        }
+        if (s.machine == Machine::Ca2006) {
+            rearAxleX = -0.700;                                              // [E] at the far end of the gearbox
+            out = {-0.900, 0.436, 0};
+            for (int k = 0; k < kMaxTips; ++k) tip[k] = {-0.4110 - (k == 1 ? s.rodWidth : 0.0), 0.2270, (k == 1 ? -1 : 1) * 0.2915};      // the left bank stands that much further back
+            snorkel[0] = snorkel[1] = {0.560, 0.545, 0};                      // the roll hoop's mouth
+            plenum = {0, 0.330, 0};
+            block = {0, 0.08, 0};
+            for (int k = 0; k < 2; ++k) radiator[k] = {0.520, 0.020, (k ? -1 : 1) * 0.520};
+            radiatorYaw = 0.50;
+            muffler = subMuffler = {-0.35, 0.18, 0};                         // there is none
+            oilTank = {0.395, 0.120, 0};
+            oilCooler = {0.300, -0.115, 0.520};
+            transaxle = {rearAxleX, 0.012, 0};
+            vent = {0.300, 0.330, -0.330};
             return;
         }
         if (s.machine == Machine::Miata) {

@@ -86,6 +86,7 @@ public:
 
     double dt, rate, time = 0;
     double theta = 0;                    // flywheel-referenced crank angle, rad, unwrapped
+    double unfinished = 0;               // s: what is left of a step that is done in parts while its cylinders are being worked out
     double omega = 0;                    // mean crank speed, rad/s
     double rpm() const { return omega / kRpm; }
     // Torsional chain: damper ring, front hub, the throws, flywheel (spec.fly()).
@@ -111,7 +112,8 @@ public:
     // element, iDuct[0] the pipe to the throttle and iDuct[1] the neck behind it; iSub is the resonator, iMufA the muffler.
     // The motorcycles have a raised horn iHorn on every trumpet; their iExh[0] is the common pipe behind the two secondaries,
     // and of the silencer's three chambers they have the first two. On the BMW iMufR is a silencer of its own around the tailpipe.
-    // With the racing exhaust iCan are its silencers, one for each outlet, and the Ducati's iTubeA[0] leads up to where its pipe forks
+    // With the racing exhaust iCan are its silencers, one for each outlet, and the Ducati's iTubeA[0] leads up to where its pipe forks.
+    // The Formula One engine has a single iSnork[0] and iDirty[0], and iExh are its two collectors
     int iHorn[kMaxCyl];
     int iPort[kMaxCyl], iTrumpet[kMaxCyl], iPrimary[kMaxCyl], iPlenum = -1, iDuct[2] = {-1, -1}, iDirty[2] = {-1, -1}, iClean[2] = {-1, -1}, iSnork[2] = {-1, -1}, iSnork2[2] = {-1, -1};
     int iSecondary[2] = {-1, -1}, iExh[2] = {-1, -1}, iSub = -1, iMufA = -1, iMufB = -1, iMufR = -1, iTubeA[2] = {-1, -1}, iTubeB[2] = {-1, -1}, iTip[kMaxTips] = {-1, -1, -1}, iCan[2] = {-1, -1};
@@ -142,16 +144,18 @@ private:
     void buildLfa();
     void buildMiata();
     void buildBike();
+    void buildFormula();
     void coupleLfa();
     void coupleMiata();
     void coupleBike();
+    void coupleFormula();
     void brick(int pipe, double from);             // the catalyst in this pipe
     void wrap(int pipe, int can, double from, double len, double holes, double dia);      // a can full of packing around it
     void gasStep(float h);
     void airLfa(float h);                          // from the open air to the plenum
     void airMiata(float h);
-    void airBike(float h);
-    void exhaustLfa(float h);                      // from the primaries to the open air
+    void airRam(float h);                          // likewise: the motorcycles' two ducts, or the one mouth of the Formula One car
+    void exhaustLfa(float h);                      // from the primaries to the open air; the Formula One engine's as well
     void exhaustMiata(float h);
     void exhaustBike(float h);
     CamProfile lobe(const Cylinder& c, bool exhaust) const;      // the one that works the valves now

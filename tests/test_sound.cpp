@@ -4,7 +4,8 @@
 // There is no recording of the Miata to go by. It has to do what any four-cylinder with even firing does. Nor is there one
 // of the Panigale: what has to show in its sound is the pattern that its uneven firing order prescribes. The S 1000 RR fires
 // evenly like the Miata, and how loud it is has been measured.
-// Give it lfa, miata, v4r or s1000rr to test only one of them.
+// Of the CA2006 there are recordings, but none that says where the microphone stood: it too has to do what its firing order prescribes.
+// Give it lfa, miata, v4r, s1000rr or ca2006 to test only one of them.
 #include <chrono>
 #include <complex>
 #include <cstdio>
@@ -33,10 +34,11 @@ Listener standAt(P3 at, double yaw, double pitch, double dist) {     // the app'
 
 // Where the listener stands: behind the car, and beside the engine
 struct Spot { P3 at; double yaw, pitch, dist; };
-const Spot kLfaRear{{-2.75, 0, 0}, 2.75, 0.28, 2.0}, kLfaSide{{0.10, 0.17, 0}, 0.80, 0.26, 2.25}, kMiataRear{{-2.96, 0.0, 0.34}, 2.87, 0.28, 2.0}, kMiataSide{{0.09, 0.06, -0.09}, -0.90, 0.36, 2.2}, kV4rRear{{0, -0.20, -0.55}, -1.30, 0.28, 2.0}, kV4rSide{{-0.02, 0.10, 0.01}, 2.50, 0.26, 2.1}, kBmwRear{{0.10, -0.15, 0.70}, 1.15, 0.28, 2.0}, kBmwSide{{0.02, 0.10, 0}, -0.66, 0.26, 2.1};
+const Spot kLfaRear{{-2.75, 0, 0}, 2.75, 0.28, 2.0}, kLfaSide{{0.10, 0.17, 0}, 0.80, 0.26, 2.25}, kMiataRear{{-2.96, 0.0, 0.34}, 2.87, 0.28, 2.0}, kMiataSide{{0.09, 0.06, -0.09}, -0.90, 0.36, 2.2}, kV4rRear{{0, -0.20, -0.55}, -1.30, 0.28, 2.0}, kV4rSide{{-0.02, 0.10, 0.01}, 2.50, 0.26, 2.1}, kBmwRear{{0.10, -0.15, 0.70}, 1.15, 0.28, 2.0}, kBmwSide{{0.02, 0.10, 0}, -0.66, 0.26, 2.1},
+           kF1Rear{{-0.16, 0.12, 0.12}, 1.95, 0.20, 1.45}, kF1Side{{-0.02, 0.15, 0}, 0.82, 0.26, 1.9};
 Listener standAt(const Spot& s) { return standAt(s.at, s.yaw, s.pitch, s.dist); }
-const Spot& rear(const EngineSpec& s) { return s.machine == Machine::Miata ? kMiataRear : s.machine == Machine::V4r ? kV4rRear : s.machine == Machine::S1000rr ? kBmwRear : kLfaRear; }
-const Spot& side(const EngineSpec& s) { return s.machine == Machine::Miata ? kMiataSide : s.machine == Machine::V4r ? kV4rSide : s.machine == Machine::S1000rr ? kBmwSide : kLfaSide; }
+const Spot& rear(const EngineSpec& s) { return s.machine == Machine::Miata ? kMiataRear : s.machine == Machine::V4r ? kV4rRear : s.machine == Machine::S1000rr ? kBmwRear : s.machine == Machine::Ca2006 ? kF1Rear : kLfaRear; }
+const Spot& side(const EngineSpec& s) { return s.machine == Machine::Miata ? kMiataSide : s.machine == Machine::V4r ? kV4rSide : s.machine == Machine::S1000rr ? kBmwSide : s.machine == Machine::Ca2006 ? kF1Side : kLfaSide; }
 
 constexpr ExhaustFit kStock = ExhaustFit::Stock, kRace = ExhaustFit::Race, kStraight = ExhaustFit::Straight, kFits[3] = {kStock, kRace, kStraight};
 
@@ -114,7 +116,8 @@ double strayTone(const EngineSpec& car, double rpm, double pedal, double rate, d
 // Full-load pull heard from behind the tailpipes: highest level, and how much of what reaches the speakers is clipped
 struct Pull { double db = 0, clipped = 0; };
 Pull pull(const EngineSpec& car, ExhaustFit fit) {
-    const double from = car.motorcycle() ? 5000 : 3000, to = car.motorcycle() ? car.fuelCut : std::min(car.redline, 9000.0);
+    const bool f1 = car.machine == Machine::Ca2006;
+    const double from = f1 ? 8000 : car.motorcycle() ? 5000 : 3000, to = f1 ? car.sweepTop() : car.motorcycle() ? car.fuelCut : std::min(car.redline, 9000.0);
     auto e = hold(car, from, 1, 48000, fit);
     Acoustics ac(e->spec, e->rate);
     ac.setListener(standAt(rear(car)));
@@ -178,6 +181,24 @@ Leveling leveling(bool on) {
     const double early = play(72, 0.1);
     v.creep = play(72, 4) - early;
     return v;
+}
+
+// What is still to be heard a metre from the outlets of an engine nobody has started, dB. Its crank was turned by hand before, this many degrees
+double atRest(const EngineSpec& car, double deg, double rate) {
+    auto e = std::make_unique<Engine>(car, rate);
+    Acoustics ac(e->spec, e->rate);
+    float l, r;
+    const double to = e->theta + deg * kDeg;
+    while (e->theta < to) { for (double& o : e->om) o = 40; e->step(); ac.process(e->src, *e, l, r); }
+    for (double& o : e->om) o = 0;
+    double sq = 0;
+    const long n = long(0.25 * rate);
+    for (long k = -long(2 * rate); k < n; ++k) {
+        e->step();
+        ac.process(e->src, *e, l, r);
+        if (k >= 0) for (int i = Acoustics::kTip0; i <= Acoustics::kTip2; ++i) sq += sqr(double(ac.solo[size_t(i)]));
+    }
+    return 10 * std::log10(sq / double(n) / 4e-10 + 1e-9);
 }
 
 // The key is turned after twenty silent seconds with the camera beside the engine, and the engine left to idle
@@ -429,6 +450,54 @@ int s1000rrTests() {
     return fails;
 }
 
+// Eight cylinders on a flat crank: each bank fires as evenly as an in-line four and has a pipe of its own. So all that may sound are the even
+// orders, the second that each pipe gives off and its multiples, of which every other one belongs to both together
+int ca2006Tests() {
+    const EngineSpec car = cosworthCA2006();
+    EngineSpec alike = car; alike.tolerance = 0;
+    const double rpm[4] = {9000, 13000, 16500, 19000};
+    struct Quiet { double rpm, pedal, rate; double db = 0, at = 0; };
+    std::vector<Quiet> quiet;
+    for (double rate : {48000.0, 32000.0}) { for (double r : {6000.0, 9500.0, 13000.0, 16500.0, 19000.0}) quiet.push_back({r, 1.0, rate}); for (double r : {6000.0, 12000.0}) quiet.push_back({r, 0.3, rate}); }
+    std::array<std::array<Profile, 2>, 5> P;
+    Start st;
+    Pull loud;
+    std::array<double, 8> rest{};
+    parallel(7 + quiet.size() + rest.size(), 4, [&](size_t k) {
+        if (k == 0) loud = pull(car, kStock);
+        else if (k == 1) st = start(car);
+        else if (k >= 7 + quiet.size()) { const size_t j = k - 7 - quiet.size(); rest[j] = atRest(car, 90.0 * double(j), j % 2 ? 32000.0 : 48000.0); }
+        else if (k < 6) P[k - 2] = orders(car, rpm[k - 2]);
+        else if (k == 6) P[4] = orders(alike, rpm[0]);
+        else { Quiet& q = quiet[k - 7]; q.db = strayTone(car, q.rpm, q.pedal, q.rate, q.at); }
+    });
+    int fails = 0;
+    const auto say = [&](bool ok, const char* f, auto... a) { fails += !ok; std::printf(ok ? "  PASS " : "  FAIL "); std::printf(f, a...); std::printf("\n"); };
+    const char* where[2] = {"CA2006, behind its pipes", "CA2006, beside the engine"};
+    for (int g = 0; g < 2; ++g) {
+        std::printf("%s\n", where[g]);
+        for (int r = 0; r < 4; ++r) {
+            const Profile& q = P[size_t(r)][size_t(g)];
+            double all = 0, pure = 0, between = 0; int who = 0;
+            for (double x : q) all += x;
+            for (int k = 1; k <= kOrders; ++k) if (k % 4 == 0) pure += q[size_t(k)]; else if (q[size_t(k)] > between) { between = q[size_t(k)]; who = k; }
+            // Down where its pipes are out of tune, the small differences between the cylinders show
+            say(pure > (rpm[r] < 10000 ? 0.60 : 0.80) * all, "%.0f rpm: %.0f %% in the even orders; loudest in between %.0f dB (order %.1f)", rpm[r], 100 * pure / all, 10 * std::log10(between / all + 1e-9), 0.5 * who);
+        }
+    }
+    for (int g = 0; g < 2; ++g) { double all = 0, pure = 0; for (int k = 1; k <= kOrders; ++k) { const double x = P[4][size_t(g)][size_t(k)]; all += x; pure += k % 4 ? 0 : x; } say(pure > 0.985 * all, "with all cylinders alike there is next to nothing else, %s: %.1f %%", g ? "beside" : "behind", 100 * pure / all); }
+    const Quiet* w = nullptr;
+    for (const Quiet& q : quiet) if (!w || q.db > w->db) w = &q;
+    say(w->db < -18, "loudest tone the engine does not drive is %.0f dB below the sound (%.0f Hz at %.0f rpm, %.0f kHz solver)", -w->db, w->at, w->rpm, w->rate / 1000);
+    say(loud.db > 128 && loud.db < 150, "nothing muffles it: up to %.0f dB behind the pipes in a full pull", loud.db);
+    say(loud.clipped < 1.0, "the leveler copes: %.2f %% of a full pull is clipped", loud.clipped);
+    const double still = *std::max_element(rest.begin(), rest.end());
+    say(still < 45, "switched off it keeps quiet, wherever its crank has stopped: no more than %.0f dB a metre from the pipes", still);
+    say(st.thump < 9, "no thump: the starter sets in %.0f dB %s the rest of the cranking", std::fabs(st.thump), st.thump > 0 ? "above" : "below");
+    say(st.treble < 80, "an engine, not a hiss: %.0f %% of the idle is above 1 kHz, where the fourth harmonic of its firing note lies", st.treble);
+    return fails;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -438,7 +507,8 @@ int main(int argc, char** argv) {
     int fails = only.empty() || only == "miata" ? miataTests() : 0;
     if (only.empty() || only == "v4r") fails += v4rTests();
     if (only.empty() || only == "s1000rr") fails += s1000rrTests();
-    if (only == "miata" || only == "v4r" || only == "s1000rr") {
+    if (only.empty() || only == "ca2006") fails += ca2006Tests();
+    if (only == "miata" || only == "v4r" || only == "s1000rr" || only == "ca2006") {
         std::printf(fails ? "\n%d FAILED" : "\nAll sound tests passed", fails);
         std::printf("  (%.1f s)\n", std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
         return fails ? 1 : 0;

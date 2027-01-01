@@ -7,7 +7,8 @@ using namespace bench;
 int main(int argc, char** argv) {
     EngineSpec spec;
     int threads = 4;
-    for (int i = 1; i + 1 < argc; i += 2) if (!std::strcmp(argv[i], "-car")) spec = carNamed(argv[i + 1]); else if (!std::strcmp(argv[i], "-j")) threads = atoi(argv[i + 1]);
+    double from = 0;                        // only the rows from this speed up
+    for (int i = 1; i + 1 < argc; i += 2) if (!std::strcmp(argv[i], "-car")) spec = carNamed(argv[i + 1]); else if (!std::strcmp(argv[i], "-j")) threads = atoi(argv[i + 1]); else if (!std::strcmp(argv[i], "-from")) from = atof(argv[i + 1]);
     const EcuMap& map = *spec.map;
     const size_t kR = std::size(map.airRpm), kO = std::size(map.airLoad);
     std::vector<double> open(map.airLoad, map.airLoad + kO);
@@ -15,9 +16,10 @@ int main(int argc, char** argv) {
     struct Point { double air = 0, through = 0, pressure = 0; };
     std::vector<Point> r(kR * open.size());
     parallel(r.size(), threads, [&](size_t k) {
-        auto e = std::make_unique<Engine>(spec);
         const double n = map.airRpm[k / open.size()], t = open[k % open.size()];
-        e->ctl.mode = LoadMode::DynoHold; e->ctl.dynoRpm = n; e->ctl.ignition = true; e->ctl.pedal = 1; e->ctl.throttleHold = t; e->ctl.limiter = 15000;
+        if (n < from) return;
+        auto e = std::make_unique<Engine>(spec);
+        e->ctl.mode = LoadMode::DynoHold; e->ctl.dynoRpm = n; e->ctl.ignition = true; e->ctl.pedal = 1; e->ctl.throttleHold = t; e->ctl.limiter = std::max(15000.0, 2 * n);
         for (int m = 0; m < Engine::kMass; ++m) e->om[m] = n * kRpm;
         e->ecu.throttle = t;
         e->run(0.35 + 420.0 / n + (map.byPressure ? 600.0 / n : 0.0));      // the plenum has to empty first
@@ -29,6 +31,7 @@ int main(int argc, char** argv) {
         if (map.byPressure) p.air = std::min(p.air, p.through);
     });
     for (size_t i = 0; i < kR; ++i) {
+        if (map.airRpm[i] < from) continue;
         const Point* p = &r[i * open.size()];
         std::printf("     {");
         for (size_t j = 0; j < kO; ++j) {

@@ -4,7 +4,7 @@
 // Every dimension the simulator and the geometry generator share.
 //
 // Provenance tags:
-//   [P] published: by the manufacturer (2009 press kit / spec sheet), or for the other three by whoever is named beside it
+//   [P] published: by the manufacturer (2009 press kit / spec sheet), or for the other four by whoever is named beside it
 //   [D] derived from published values
 //   [E] engineering estimate: not published, typical for an engine of this class
 //   [F] fitted: not published, found by tools/fit.cpp so that the simulated full-load curve
@@ -17,7 +17,7 @@ constexpr int kMaxBanks = 2;
 constexpr int kMaxThrows = 5;
 constexpr int kMaxTips = 3;
 
-enum class Machine : uint8_t { Lfa, Miata, V4r, S1000rr };      // decides how the pipes are laid out and what the car, or the motorcycle, around them looks like
+enum class Machine : uint8_t { Lfa, Miata, V4r, S1000rr, Ca2006 };      // decides how the pipes are laid out and what the car, or the motorcycle, around them looks like
 
 // What the engine breathes out through: as it was sold, a racing system, or open pipes
 enum class ExhaustFit : uint8_t { Stock, Race, Straight };
@@ -64,7 +64,7 @@ struct EcuMap {
     bool idleApart = false;                         // the air at idle, where old gas takes much of the room, is learned apart from the rest, and only from
                                                     // cylinders that burned: coasting without fuel they fill with fresh air alone
 };
-extern const EcuMap kLfaMap, kMiataMap, kV4rMap, kS1000rrMap;    // in ecu.cpp
+extern const EcuMap kLfaMap, kMiataMap, kV4rMap, kS1000rrMap, kCa2006Map;    // in ecu.cpp
 
 // Headers and engine management made for one engine with one exhaust, instead of the ones it was sold with: found by tools/match.cpp,
 // within what can be laid out around the engine [F]. The mixture stays as it is, and so does everything about idling
@@ -99,6 +99,7 @@ struct EngineSpec {
     double redline = 9000.0;         // [P] rpm
     double fuelCut = 9500.0;         // [P] rpm
     double topCut = 0;               // rpm: a higher limit in the last gear, and on the dyno; 0 = the same in every gear
+    double cutLead = 0.004;          // [E] s: fuel already under way burns for a cycle and a quarter and so much longer, and the limiter allows for it
     double idleRpm = 950.0;          // [E]
     double rodLength = 0.1400;       // [E]
     double borePitch = 0.0970;       // [E]
@@ -127,6 +128,8 @@ struct EngineSpec {
     double followerMu = 0.0085;      // [E] friction where the cam works the valve: a DLC-coated finger
     double electrics = 620.0, fanPower = 340.0;                          // [E] W; each fan
     double starterTorque = 190.0;    // [E] N m at the crank, stalled
+    double starterFree = 340.0;      // [E] rpm: turning so fast it has no pull left
+    double selfRpm = 520.0;          // from here on the engine management takes it that the engine runs, no longer that the starter turns it
     double idleLate = 0;             // crank degrees by which burning is put off at idle: that takes more air, which leaves less room for old gas
     double startedRpm = 560.0;       // it runs by itself from here on, and the starter can be let go
     double kickRpm = 1200.0;         // below this an early spark would throw a crank with hardly any flywheel back: well under idle, or it could not idle
@@ -146,6 +149,10 @@ struct EngineSpec {
     // rocker takes hold once the valve lags its opening lobe by the clearance
     bool desmo = false;
     double closerGap = 0.10e-3, closerStiff = 6.0e6;  // m, N/m
+    // Pneumatic: in place of a coil of steel, gas shut in under a piston on the stem pushes every valve closed. Preload is its force with
+    // the valve shut, this the height of the gas then; the further the valve opens, the less room is left and the harder the gas pushes
+    double gasSpring = 0;            // m; 0 = springs of steel
+    double camStiff = 9.0e6, camDamp = 260.0;         // [E] N/m, N s/m: what gives way between a lobe and its valve
     // VTEC: below this speed a pair of milder lobes works the valves, above it oil pressure locks in the lobes given
     // with the valves. 0 = one set of lobes for all speeds
     double vtecRpm = 0;
@@ -180,6 +187,7 @@ struct EngineSpec {
 
     // --- Exhaust (equal-length manifolds, sub muffler, two-stage muffler, 3 outlets are [P]) --
     double primaryLen = 0.763;       // [F] valve to collector
+    double exPortLen = 0.075;        // [E] of that inside the water-cooled head
     double primaryDia = 0.0470;      // [F]
     double collectorLen = 0.160;
     double pipeDia = 0.0660;         // [E]
@@ -208,6 +216,8 @@ struct EngineSpec {
     // Four into two into one. The Miata's pipe runs on through a resonator and a muffler, both packed tubes; on the BMW the
     // muffler is the one at the very end, around its last pipe, and starts so far behind the silencer under the engine
     double primaryDia2 = 0, secondaryLen = 0, secondaryDia = 0, collectorDia = 0;
+    double primaryDia3 = 0;          // Formula One: the primaries widen twice on their way
+    bool bare = false;               // open pipes are what it raced with: there is no other exhaust, nor headers to match one
     double flexEnd = 0;              // from the collector's mouth to where the wider pipe begins
     double mufStart = 0, mufLen = 0, mufVol = 0;
 
@@ -223,6 +233,7 @@ struct EngineSpec {
     double thermostatOpen = 355.15;  // [E] 82 C
     double thermostatFull = 368.15;  // [E] 95 C
     double capPressure = 108e3;      // [E] Pa gauge
+    double fanOn = 366.0;            // [E] K: the fans start here and give their all nine degrees further up
     double oilVol = 0.0120;          // [E] m^3
     double oilFlowRef = 9.0e-4;      // [E] m^3/s with every piston jet playing
     double oilCoolMin = 90.0, oilCoolMax = 950.0;     // [E] W/K from oil to air, standing still and at 60 m/s
@@ -236,7 +247,8 @@ struct EngineSpec {
     double tyreRadius = 0.340;       // [D] from published speed in first gear at 9,000 rpm
     double primaryGear = 1.259;      // [P]
     double finalDrive = 3.417;       // [P]
-    double gears[6] = {3.231, 2.188, 1.609, 1.233, 0.970, 0.795};   // [P]
+    double gears[7] = {3.231, 2.188, 1.609, 1.233, 0.970, 0.795};   // [P]
+    int gearCount = 6;
     double rearWeight = 0.52;        // [P]
     double wheelbase = 2.605;        // [P] m
     double cgHeight = 0.45;          // [E] m
@@ -247,6 +259,8 @@ struct EngineSpec {
     double driveline = 0.93;         // [E] share of the torque that gets through gearbox and final drive
     double clutchTorque = 680.0;     // [E] N m
     double shiftTime = 0.20;         // [P] upshift, s
+    bool seamless = false;           // the next gear takes over from the last under load, and the clutch stays shut
+    double antiStall = 0;            // rpm below which the ECU throws an automatic clutch open, whatever else it is doing; 0 = it does not
     double launchRpm = 4300.0;       // [E] held on the brake, ready to go
     double kickdownRpm = 5200.0;     // [E] flat out the automatic changes down below this
     double quickest = 16000.0;       // [E] rpm/s: the steepest climb the rev limiter has to look ahead for
@@ -263,7 +277,13 @@ struct EngineSpec {
 
     double blockVoice = 1.0;         // how much of the block's noise gets out, against the LFA's insulated engine bay
     double tolerance = 1.0;          // [E] how much the cylinders differ from one another; 0 makes them identical
+    double tumble = 1.0;             // [E] how violently the ports stir the charge, against the LFA's: the flame follows the eddies
     double fuelRON = 100.0;
+    double injector = 9.0e-3;        // [E] kg/s, static flow of one injector
+    // The spray cools the charge: its vapour brings along this share of the energy that air of the same mass has there, and the less, the more
+    // of the heat it takes to evaporate comes out of the air instead of the hot port and valves. From above the trumpets it has time for that
+    double sprayWarmth = 0.30;
+    bool overhead = false;           // the injectors sit above the trumpets, not in the ports
     bool knockLimited = false;       // compressed so highly that at full load knock sets the spark, not the best phasing of the burn
 
     // --- Derived --------------------------------------------------------------------------
@@ -283,11 +303,16 @@ struct EngineSpec {
     bool straightPipe() const { return exhaustFit == ExhaustFit::Straight; }
     double catalyst() const { return catLen <= 0 || straightPipe() ? 0.0 : raceExhaust() ? race.catalyst : 1.0; }       // see RaceExhaust; 0 = none fitted
     int outlets() const { return stockExhaust() ? tips : raceExhaust() ? race.tips : openTips ? openTips : banks; }
+    bool chambers() const { return stockExhaust() && !bare; }      // the gas has to pass through those of the stock silencer
     int fly() const { return 2 + throws; }           // the flywheel's place in the crank's chain of masses
     double midThrow() const { return 0.5 * (throws - 1); }
     double limit() const { return topCut > 0 ? topCut : fuelCut; }      // the highest the engine ever turns
     int evenBangs() const { return pinGap > 0 ? cylinders : cylinders / 2; }       // over so many of them an uneven firing order, or a single weak bang, evens out
     bool motorcycle() const { return machine == Machine::V4r || machine == Machine::S1000rr; }
+    bool lightCrank() const { return jitter > 1.0; }        // every bang jerks it along so hard that its speed has to be read over several
+    bool hurriesValves() const { return fuelCut > 18000; }      // so fast that their motion has to be worked out with more care, see ValveTrain
+    // The number that the maker gives cylinder i. Cosworth counts 1 to 4 down the right bank and 5 to 8 down the left
+    int number(int i) const { return machine == Machine::Ca2006 ? i / 2 + (i % 2 ? 5 : 1) : i + 1; }
     double sweepTop() const { return limit() - 100.0; }       // as far as a dyno sweep can go
     double holdTop() const { return limit() - (cylinders < 8 ? 300.0 : 100.0); }     // and the brake can hold: few cylinders tug at it
     double camCentre(bool exhaust) const { return exhaust ? 0.5 * (exPhaseMin + exPhaseMax) : 0.5 * (inPhaseMin + inPhaseMax); }
@@ -648,6 +673,127 @@ struct S1000rrData {
     static constexpr double to200 = 6.55, quarter = 10.12, topSpeed = 317.7;                                      // (e) s, s, km/h with the 299 km/h limiter removed
 };
 
+// Cosworth CA2006, the 2.4-litre V8 of the 2006 season, in the only car that raced it: the Williams FW28. The first Formula One engine
+// to turn 20,000 rpm on the track. Sources of what is tagged [P], more in the README:
+//   a  Derek Taulbut, "Grand Prix Engine Development", note 108 on this engine, as a search engine quotes it
+//   b  Race Engine Technology's dossier by Ian Bamsey, as F1technical, Yahoo and forums quote it: valves, firing order, loads at 20,000 rpm
+//   c  FIA, 2006 Formula One Technical Regulations: what every engine of that year had to be
+//   d  Modatek, who sell parts of the CA2010, the same engine held to 18,000 rpm: weighed piston and rod, trumpets; and who compare it with the DFV
+//   e  Cosworth's press releases for the CA2006 and the CA2010
+//   f  posters at F1technical on such engines: cam timing, pressure of the gas under the valves' pistons
+//   g  MotoIQ, who photographed a 2006 engine: headers in three steps, one short pipe behind them
+//   h  Auto123, after a Renault technician: starting and idling a V8 of these rules
+//   i  Williams on the FW28's launch, and the 2006 car data that Wikipedia and others quote
+// Laid out like the LFA: X points forward along the crank to the gears that drive the camshafts, Z to the right.
+inline EngineSpec cosworthCA2006() {
+    EngineSpec s;
+    s.machine = Machine::Ca2006;
+    s.name = "Cosworth CA2006";
+    s.map = &kCa2006Map;
+    // Flat crank, two rods to a pin. Cosworth fires it 1-5-2-6-4-8-3-7 [P b], counting down the right bank first. Here odd cylinders are
+    // the right bank's, as in the LFA: that makes 1-2-3-4-7-8-5-6, each bank firing 1-2-4-3 and the left one 90 degrees behind
+    s.cylinders = 8; s.banks = 2; s.throws = 4; s.bankAngle = 90;                         // [P c]
+    const int order[8] = {1, 2, 3, 4, 7, 8, 5, 6};
+    for (int k = 0; k < kMaxCyl; ++k) s.firingOrder[k] = k < 8 ? order[k] : 0;
+    s.bore = 0.0980; s.stroke = 0.03975; s.compression = 13.3;                            // [P a]
+    s.redline = 19250;                     // [P a] where its power peaks
+    s.fuelCut = 20000;                     // [P b, d] in qualifying
+    s.idleRpm = 4000;                      // [P h] 3,000 to 4,000
+    s.rodLength = 0.10216;                 // [P a] 2.570 strokes, and with it the piston's 10,616 g at 20,000 rpm [b] come out to the last digit
+    s.compHeight = 0.0230;                 // [E] of the piston's 40 mm [P d]
+    s.borePitch = 0.1065;                  // [P c]
+    s.wristDia = 0.0180; s.pinDia = 0.0360; s.mainDia = 0.0440; s.rodWidth = 0.0185;      // [E]
+
+    // 227 g and 280 g on the scales [P d], a ring of 6 g and bolts of 30 g [E]. The pin [D]: what is left of the 5,937 kg that one piston and
+    // its rod pull at the crank with at 20,000 rpm [P b]
+    s.pistonMass = 0.233; s.wristMass = 0.052; s.rodMass = 0.310; s.rodSmallFrac = 0.28;
+    s.inertiaCrank = 0.0090;               // [D] from the size of its journals and of counterweights that have to pass 58 mm above the floor [P c]
+    s.inertiaFly = 0.0025;                 // [E] no flywheel: a carbon clutch the size of a hand and the shaft behind it
+    s.inertiaDamper = 0.0006; s.inertiaFront = 0.0016;                                    // [E] timing gears, camshafts, pumps
+    s.crankStiff = 0.60e6; s.noseStiff = 0.40e6; s.flyStiff = 0.50e6;                     // [E]
+
+    // [E] five main and eight rod bearings on thin oil, a sump sucked empty, water and oil pumps along the crankcase
+    s.bearingDrag = 0.80; s.bearingFixed = 0.60; s.bearingRise = 0.80; s.windage = 4.4;
+    s.waterDrag = 0.50; s.waterDragRise = 0.85; s.followerMu = 0.0065;
+    s.electrics = 1200; s.fanPower = 0;    // [E] with the hydraulic pump; what blows at the radiators while it stands is plugged in elsewhere
+    s.starterTorque = 170; s.starterFree = 700; s.selfRpm = 1100; s.startedRpm = 1900; s.kickRpm = 1500;       // [E] turned from outside [P c], some 400 to 500 rpm [f]
+    s.idleLate = 35;                       // [E]
+    s.oilPump = 4.6e-6; s.oilLeak = 1.3e-11; s.oilJets = 7.5e-7; s.oilGrade = 0.50; s.crankVacuum = 20e3;
+
+    // --- Pneumatic valve gear ------------------------------------------------------------------------------------------------
+    // [P a] 41.3 mm, lifted 16 mm; [P b] 35 mm, how far that is lifted is [E]; both of titanium or steel [c]. The gas: some 10 bar with the valve shut
+    // and 20 with it open [f]; here 11 and 23, under pistons of 30 mm [E], or the valves would float before 20,000 rpm
+    s.intake = {0.0413, 0.0160, 310.0, 0.036, 0.0, 780.0, 0.860, 2.95, 0.0055};           // [F] duration and flow, [E] mass
+    s.exhaust = {0.0350, 0.0140, 313.0, 0.032, 0.0, 720.0, 0.805, 2.95, 0.0055};
+    s.gasSpring = 0.0410;                  // [D] from those two pressures
+    s.camStiff = 3.6e7; s.camDamp = 440.0; // [E] short, stiff levers: any softer, and it would ring in step with its own lobes
+    s.intakeAngle = 9.0; s.exhaustAngle = 9.0;                                            // [P a] 18 degrees between them, and 3 more along the crank
+    // [F] not quite the 118 to 123 of [f]; fixed [P c]. Closer together they would pull harder, but at dead centre they hold both pairs of
+    // valves some 3 mm open already, and 13.3 to 1 leaves hardly more than that between piston and head
+    s.inPhaseMin = s.inPhaseMax = 113.0; s.exPhaseMin = s.exPhaseMax = 113.0;
+
+    // --- Intake: one mouth above the driver's head, a filter, the air box, a carbon trumpet and a throttle for every cylinder ----
+    s.throttleDia = 0.0556;                // [F]
+    s.portLen = 0.0980; s.portDia = 0.0490; s.trumpetLen = 0.0555; s.trumpetDia = 0.0685; // [F]
+    s.plenumVol = 0.0160; s.plenumLen = 0.460; s.airboxVol = 0.0090;                      // [E] below and above the filter
+    s.snorkelLen = 0.42; s.snorkelDia = 0.1450; s.ductDia = 0.1900; s.ramGain = 0.85;     // [E] the mouth, which widens inwards
+    s.secondaryPortRpm = 0; s.tankGive = 0.6e-4; s.tankVoice = 0.6;                       // [E]
+
+    // --- Exhaust: four into one on either side, and out -----------------------------------------------------------------------
+    s.primaryLen = 0.505; s.exPortLen = 0.060;                                            // [F], [E]
+    s.primaryDia = 0.0406; s.primaryDia2 = 0.0444; s.primaryDia3 = 0.0482;                // [P g] three steps, [F] their size
+    s.collectorLen = 0.110; s.pipeDia = 0.0780; s.pipeLen = 0.150;                        // [E], [F]
+    s.tips = 2; s.tipLen = 0.130; s.tipDia = 0.0780;                                      // [P g] "super short", [F]
+    s.bare = true;
+    s.catLen = 0; s.catStart = 0; s.subLen = 0; s.subVol = 0; s.throughLen = 0; s.mufflerVol = 0; s.airPump = 0; s.exhaustValveRpm = 0;
+
+    // --- Cooling and oil: a radiator in either side pod, no thermostat; dry sump, its tank of carbon ahead of the engine [P g] ----
+    s.radiators = 2; s.radWidth = 0.460; s.radHeight = 0.360; s.radDepth = 0.045;         // [E]
+    s.radWater = 1.1e-3; s.ramShare = 0.16; s.waterPump = 2.3e-3; s.hoseVol = 0.70e-3;    // [E]
+    s.coolantVol = 0.0070; s.coolantAir = 0.6e-3; s.thermostatOpen = 333.15; s.thermostatFull = 345.15;     // [E]
+    s.capPressure = 375e3;                 // [P c] the most that is allowed
+    s.fanOn = 386.0;                       // [E] the garage's blowers, there being no fans on the car: when it stands and gets too hot
+    s.oilVol = 0.0060; s.oilFlowRef = 1.2e-3; s.oilCoolMin = 40.0; s.oilCoolMax = 1150.0; s.oilWater = 420.0;       // [E]
+
+    // --- Vehicle: Williams FW28 ------------------------------------------------------------------------------------------------
+    s.mass = 605.0;                        // [P c] with the driver
+    s.cd = s.cdWing = 0.78; s.frontal = 1.30;                                             // [E] together 1.0 m^2, wings for a fast track
+    s.tyreRadius = 0.327;                  // [D] 660 mm across at most [P c], a little less under load
+    const double gears[7] = {35.0 / 12, 34.0 / 15, 32.0 / 17, 30.0 / 19, 29.0 / 21, 28.0 / 23, 27.0 / 25};  // [E] seven of them [P i]
+    for (int k = 0; k < 7; ++k) s.gears[k] = gears[k];
+    s.gearCount = 7; s.primaryGear = 1.0; s.finalDrive = 27.0 / 13 * 41.0 / 13;           // [E] bevel gears and one more pair
+    s.rearWeight = 0.545; s.wheelbase = 3.10; s.cgHeight = 0.28;                          // [E]
+    s.downforce = 1.45; s.drivenBrake = 0.42;                                             // [E] on the rear wheels: two tonnes in all at 300 km/h
+    s.tyreGrip = 1.90;                     // [E]
+    s.wheelInertia = 1.05; s.gearInertia = 0.0012; s.driveline = 0.94; s.clutchTorque = 700;                // [E]
+    s.shiftTime = 0.030; s.seamless = true; s.antiStall = 3600;                           // [E], [P i], [E]
+    s.launchRpm = 11500; s.kickdownRpm = 13200; s.strollUp = 9500; s.strollDown = 6500;   // [E]
+    s.quickest = 200000; s.jitter = 6.0; s.cutLead = -0.0015;                             // [E] next to no flywheel
+    s.biteRpm = 5500; s.biteRise = 6500; s.gripRpm = 7500; s.dragRpm = 4600;              // [E]
+
+    // --- Bolted between chassis and gearbox, which it carries: no rubber anywhere ---------------------------------------------------
+    s.mountMass = 160;                                                                    // [E]
+    const double I[3] = {3.2, 9.0, 8.5}, k[3] = {2.2e7, 2.8e7, 2.0e7}, twist[3] = {6e5, 1.6e6, 1.6e6};      // [E]
+    for (int j = 0; j < 3; ++j) { s.mountInertia[j] = I[j]; s.mountStiff[j] = k[j]; s.mountTwist[j] = twist[j]; }
+    s.blockVoice = 2.0;                    // [E] gears, and nothing around it but carbon
+    s.injector = 0.022;                    // [E] at 100 bar [P e]
+    s.overhead = true; s.sprayWarmth = -0.20;                                             // [P d]; [E] three quarters of its heat come out of the air
+    s.fuelRON = 102.0;                     // [P c] the most that is allowed
+    s.tumble = 1.45;                       // [D] a flat chamber 98 mm across burns in time only so: the spark then is some 50 degrees early, as [f] has it
+    return s;
+}
+
+// Published figures of the CA2006, for validation only
+struct Ca2006Data {
+    static constexpr double bhp = 745.7, lbft = 1.3558;                                                           // W, N m
+    static constexpr double powerKW = 755.0 * bhp * 1e-3, powerRpm = 19250.0, torqueNm = 214.4 * lbft, torqueRpm = 17000.0;      // (a)
+    static constexpr double bmep = 14.63e5;                                                                       // (a) Pa, at peak power
+    static constexpr double pistonG = 10616.0, pinLoad = 5937.0;                                                  // (b) g and kg at 20,000 rpm
+    static constexpr double pull = 2500.0, pullG = 8600.0;                                                        // (e) "about 2.5 tons" on the rod, at 18,000 rpm
+    // Renault R26 of the same season, as quoted: to 100, 200 and 300 km/h
+    static constexpr double to100 = 1.7, to200 = 3.8, to300 = 8.6;                                                // (i) s
+};
+
 inline const ExhaustMatch& matchOf(Machine m, ExhaustFit f) { return (m == Machine::Miata ? kMiataMatch : m == Machine::V4r ? kV4rMatch : m == Machine::S1000rr ? kS1000rrMatch : kLfaMatch)[int(f)]; }
 
 inline void EngineSpec::breatheAs(const EngineSpec& o) {
@@ -659,6 +805,7 @@ inline void EngineSpec::breatheAs(const EngineSpec& o) {
 // Only ever goes from the headers and map it was sold with to others: keep the original to go back
 inline EngineSpec EngineSpec::fitted(ExhaustFit f, bool matched) const {
     EngineSpec s = *this;
+    if (bare) return s;
     s.exhaustFit = f;
     if (!matched) return s;
     const ExhaustMatch& m = matchOf(machine, f);
@@ -669,7 +816,7 @@ inline EngineSpec EngineSpec::fitted(ExhaustFit f, bool matched) const {
     return s;
 }
 
-inline EngineSpec specOf(Machine m) { return m == Machine::Miata ? miataK24() : m == Machine::V4r ? panigaleV4R() : m == Machine::S1000rr ? bmwS1000RR() : EngineSpec{}; }
+inline EngineSpec specOf(Machine m) { return m == Machine::Miata ? miataK24() : m == Machine::V4r ? panigaleV4R() : m == Machine::S1000rr ? bmwS1000RR() : m == Machine::Ca2006 ? cosworthCA2006() : EngineSpec{}; }
 
 // What is known about the Miata's results, for validation only. Only the power at the wheels was published for this very car.
 struct MiataData {

@@ -17,10 +17,10 @@ namespace {
 
 // This file becomes one program for each car; CMakeLists.txt says which
 constexpr v10::Machine kCar = v10::Machine::SIM_CAR;
-constexpr bool kMiata = kCar == v10::Machine::Miata, kV4r = kCar == v10::Machine::V4r, kBmw = kCar == v10::Machine::S1000rr;
-const char* const kEngine = kMiata ? "K24" : kV4r ? "V4 R" : kBmw ? "S 1000 RR" : "V10";
-const char* const kProgram = kMiata ? "k24sim" : kV4r ? "v4rsim" : kBmw ? "s1000rrsim" : "v10sim";
-const char* const kTitle = kMiata ? "K24 Engine Simulator" : kV4r ? "Panigale V4 R Engine Simulator" : kBmw ? "S 1000 RR Engine Simulator" : "V10 Engine Simulator";
+constexpr bool kMiata = kCar == v10::Machine::Miata, kV4r = kCar == v10::Machine::V4r, kBmw = kCar == v10::Machine::S1000rr, kF1 = kCar == v10::Machine::Ca2006;
+const char* const kEngine = kMiata ? "K24" : kV4r ? "V4 R" : kBmw ? "S 1000 RR" : kF1 ? "CA2006" : "V10";
+const char* const kProgram = kMiata ? "k24sim" : kV4r ? "v4rsim" : kBmw ? "s1000rrsim" : kF1 ? "ca2006sim" : "v10sim";
+const char* const kTitle = kMiata ? "K24 Engine Simulator" : kV4r ? "Panigale V4 R Engine Simulator" : kBmw ? "S 1000 RR Engine Simulator" : kF1 ? "Cosworth CA2006 Engine Simulator" : "V10 Engine Simulator";
 
 // Generates the 3D machine in the background while the window stays responsive.
 struct Builder {
@@ -78,6 +78,7 @@ int main(int argc, char** argv) {
     h.edit = v10::specOf(kCar);
     h.sim.octane = h.edit.fuelRON; h.sim.ctl.sweepTo = h.edit.sweepTop();
     if (kV4r || kBmw) { h.sim.ctl.sweepFrom = 3000; h.sim.ctl.sweepRate = 900; h.dynoRpm = 6000; }
+    if (kF1) { h.sim.ctl.sweepFrom = 6000; h.sim.ctl.sweepRate = 1000; h.dynoRpm = 12000; }
     for (int i = 1; i < argc; ++i) {
         auto is = [&](const char* k) { return !std::strcmp(argv[i], k); };
         auto num = [&] { return i + 1 < argc ? atof(argv[++i]) : 0.0; };
@@ -104,6 +105,7 @@ int main(int argc, char** argv) {
         else if (is("--cyl")) h.cylinder = int(num()) - 1;
         else { std::printf("Usage: %s [--no-audio] [--size W H]\n", kProgram); return is("--help") ? 0 : 1; }
     }
+    if (kF1 && (h.sim.exhaust != v10::ExhaustFit::Stock || h.sim.matched)) { std::printf("%s raced with open pipes and headers made for them: there is nothing to swap\n", kEngine); h.sim.exhaust = v10::ExhaustFit::Stock; h.sim.matched = false; }
     if (!SDL_Init(SDL_INIT_VIDEO)) { std::fprintf(stderr, "SDL could not start: %s\n", SDL_GetError()); return 1; }
     SDL_GLContext ctx = nullptr;
     SDL_Window* win = openWindow(kTitle, W, H, capture, ctx, err);
@@ -220,7 +222,7 @@ int main(int argc, char** argv) {
         }
         sim.set(h.sim);
         if (h.wantSweep) { h.wantSweep = false; h.load = 2; h.sim.ctl.mode = v10::LoadMode::DynoSweep; sim.set(h.sim); sim.startSweep(); if (!sim.ignition() || snap->rpm < 400) sim.crank(); }
-        if (rebuildAt > 0 && sinceStart > rebuildAt) { rebuildAt = 0; if (kMiata) { h.edit.stroke = 0.0860; h.edit.primaryLen = 0.52; h.edit.trumpetLen = 0.20; } else if (kV4r) { h.edit.stroke = 0.0535; h.edit.primaryLen = 0.43; h.edit.hornLen = 0.040; } else if (kBmw) { h.edit.stroke = 0.0540; h.edit.primaryLen = 0.43; h.edit.hornLen = 0.035; } else { h.edit.bankAngle = 90; h.edit.bore = 0.092; h.edit.stroke = 0.0752; h.edit.borePitch = 0.101; h.edit.primaryLen = 0.66; } h.wantRebuild = true; }
+        if (rebuildAt > 0 && sinceStart > rebuildAt) { rebuildAt = 0; if (kMiata) { h.edit.stroke = 0.0860; h.edit.primaryLen = 0.52; h.edit.trumpetLen = 0.20; } else if (kV4r) { h.edit.stroke = 0.0535; h.edit.primaryLen = 0.43; h.edit.hornLen = 0.040; } else if (kBmw) { h.edit.stroke = 0.0540; h.edit.primaryLen = 0.43; h.edit.hornLen = 0.035; } else if (kF1) { h.edit.stroke = 0.0420; h.edit.primaryLen = 0.53; h.edit.trumpetLen = 0.080; } else { h.edit.bankAngle = 90; h.edit.bore = 0.092; h.edit.stroke = 0.0752; h.edit.borePitch = 0.101; h.edit.primaryLen = 0.66; } h.wantRebuild = true; }
         if (h.wantRebuild) { h.wantRebuild = false; build.begin(h.edit); }
         if (h.wantCsv) { h.wantCsv = false; saveCsv(h, sim.dyno()); }
         sim.latest(snap);

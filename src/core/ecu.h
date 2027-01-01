@@ -20,6 +20,7 @@ struct Ecu {
     bool vtec = false;                          // oil pressure on the pins that bring in the big lobes
     double manifold = 1, manifoldRate = 0;      // mean pressure in the plenum over ambient, and its change per second
     double fanCmd[2] = {0, 0};
+    bool sparkCut = false;                      // no ignition for the few milliseconds in which a seamless gearbox has the next gear in and the engine still turns too fast for it
     bool fuelCut = false, limiter = false, overrun = false, running = false, idles = false;
     double load = 0;                            // trapped air relative to a full cylinder
     double torqueCut = 1.0;                     // gearbox and traction intervention

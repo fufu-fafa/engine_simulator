@@ -6,8 +6,6 @@ namespace v10 {
 namespace {
 constexpr int kSlow = 48;          // gas steps per slow (ECU, thermal) step: 1 kHz
 constexpr int kReact = 8;          // gas steps per exhaust-chemistry step
-constexpr double kInjector = 9.0e-3;   // kg/s static flow of one injector
-constexpr double kHeadPort = 0.075;    // exhaust port length inside the head, m
 }  // namespace
 
 // r is the number of gas-dynamics steps per second. 48,000 is the reference; lower rates use longer cells.
@@ -83,7 +81,7 @@ void Engine::buildLfa() {
     for (int i = 0; i < s.cylinders; ++i) {
         const double d0 = 0.88 * s.primaryDia;
         iPrimary[i] = add("primary", PipeKind::Primary, cylLayout(s, i).bank, i, s.primaryLen,
-                          {{0, A(d0)}, {kHeadPort, A(0.95 * s.primaryDia)}, {kHeadPort + 0.03, A(s.primaryDia)}, {s.primaryLen, A(s.primaryDia)}}, 0.0365, 1.34, Te, 0.0065, 2.0);
+                          {{0, A(d0)}, {s.exPortLen, A(0.95 * s.primaryDia)}, {s.exPortLen + 0.03, A(s.primaryDia)}, {s.primaryLen, A(s.primaryDia)}}, 0.0365, 1.34, Te, 0.0065, 2.0);
     }
     for (int b = 0; b < 2; ++b) {
         const double a5 = 5 * A(s.primaryDia), ap = A(s.pipeDia), c0 = s.catStart, c1 = s.catStart + s.catLen;
@@ -126,7 +124,7 @@ void Engine::buildMiata() {
     }
     for (int i = 0; i < s.cylinders; ++i)
         iPrimary[i] = add("primary", PipeKind::Primary, 0, i, s.primaryLen,
-                          {{0, A(0.88 * s.primaryDia)}, {kHeadPort, A(0.95 * s.primaryDia)}, {kHeadPort + 0.03, A(s.primaryDia)},
+                          {{0, A(0.88 * s.primaryDia)}, {s.exPortLen, A(0.95 * s.primaryDia)}, {s.exPortLen + 0.03, A(s.primaryDia)},
                            {0.55 * s.primaryLen, A(s.primaryDia)}, {0.55 * s.primaryLen + 0.01, A(s.primaryDia2)}, {s.primaryLen, A(s.primaryDia2)}}, 0.0365, 1.34, Te, 0.0065, 2.0);
     for (int b = 0; b < 2; ++b)
         iSecondary[b] = add("secondary", PipeKind::Primary, 0, 100 + b, s.secondaryLen, {{0, 2 * A(s.primaryDia2)}, {0.07, A(s.secondaryDia)}, {s.secondaryLen, A(s.secondaryDia)}}, 0.0365, 1.34, Te, 0.0065, 1.6);
@@ -157,7 +155,7 @@ void Engine::buildBike() {
     }
     for (int i = 0; i < s.cylinders; ++i)
         iPrimary[i] = add("primary", PipeKind::Primary, cylLayout(s, i).bank, i, s.primaryLen,
-                          {{0, A(0.92 * s.primaryDia)}, {kHeadPort, A(0.97 * s.primaryDia)}, {kHeadPort + 0.03, A(s.primaryDia)}, {s.primaryLen, A(s.primaryDia)}}, 0.0365, 1.34, Te, 0.0065, 2.0);
+                          {{0, A(0.92 * s.primaryDia)}, {s.exPortLen, A(0.97 * s.primaryDia)}, {s.exPortLen + 0.03, A(s.primaryDia)}, {s.primaryLen, A(s.primaryDia)}}, 0.0365, 1.34, Te, 0.0065, 2.0);
     for (int b = 0; b < 2; ++b) {
         // The catalyst's cones have to end before the pipe does: a wide mouth on a narrow junction would pump by itself
         const double two = 2 * A(s.primaryDia), a = A(s.secondaryDia), c0 = catalystAt(), c1 = c0 + s.catLen;
@@ -188,6 +186,28 @@ void Engine::buildBike() {
         if (race) iCan[0] = iMufR;
         silencers_.push_back(iMufR); chambers_.push_back(iMufR);
     }
+}
+
+// One mouth above the driver's head, widening inwards -> the space above the filter -> air box -> trumpets, each with its own throttle ->
+// ports; primaries that widen twice -> one collector and one short, open pipe for each bank. No silencer, no catalyst, nothing to turn or slide
+void Engine::buildFormula() {
+    const EngineSpec& s = spec;
+    const double Ta = ctl.Tamb, Te = 500;
+    iSnork[0] = add("roll hoop intake", PipeKind::Snorkel, 0, 0, s.snorkelLen, {{0, A(s.snorkelDia)}, {s.snorkelLen, A(s.ductDia)}}, 0.030, 1.4, Ta, 0.006, 1);
+    iDirty[0] = add("air box above the filter", PipeKind::Airbox, 0, 0, 0.30, {{0, s.airboxVol / 0.30}}, 0.30, 1.4, Ta, 0.01, 0);
+    iPlenum = add("air box", PipeKind::Plenum, -1, 0, s.plenumLen, {{0, s.plenumVol / s.plenumLen}}, 0.05, 1.4, Ta, 0.01, 0.5);
+    for (int i = 0; i < s.cylinders; ++i) {
+        const int b = cylLayout(s, i).bank;
+        iTrumpet[i] = add("trumpet", PipeKind::Trumpet, b, i, s.trumpetLen, {{0, A(s.trumpetDia)}, {s.trumpetLen, A(s.throttleDia)}}, 0.0155, 1.4, Ta, 0.0055, 1);
+        iPort[i] = add("intake port", PipeKind::Port, b, i, s.portLen, {{0, A(s.throttleDia)}, {s.portLen, A(s.portDia)}}, 0.0210, 1.38, Ta + 25, 0.0065, 1.5);
+    }
+    const double L = s.primaryLen, p = s.exPortLen, a = p + (L - p) / 3, c = p + 2 * (L - p) / 3;      // the steps, evenly spread over what is outside the head
+    for (int i = 0; i < s.cylinders; ++i)
+        iPrimary[i] = add("primary", PipeKind::Primary, cylLayout(s, i).bank, i, L,
+                          {{0, A(0.95 * s.primaryDia)}, {p, A(s.primaryDia)}, {a, A(s.primaryDia)}, {a + 0.008, A(s.primaryDia2)}, {c, A(s.primaryDia2)}, {c + 0.008, A(s.primaryDia3)}, {L, A(s.primaryDia3)}}, 0.0320, 1.34, Te, 0.0065, 2.0);
+    for (int b = 0; b < 2; ++b) iExh[b] = add("collector", PipeKind::Exhaust, b, b, s.pipeLen, {{0, s.throws * A(s.primaryDia3)}, {s.collectorLen, A(s.pipeDia)}, {s.pipeLen, A(s.pipeDia)}}, 0.0290, 1.34, Te, 0.0060, 1.4);
+    for (int k = 0; k < s.tips; ++k) addTip(k);
+    chambers_ = {iPlenum, iDirty[0]};
 }
 
 // Catalyst brick: laminar channels plus entrance losses. Fewer, wider cells resist less, and give up less heat, in proportion
@@ -237,6 +257,12 @@ void Engine::coupleMiata() {
     for (int id : {iSub, iMufA}) for (int k = net.pipes[id].o; k < net.pipes[id].o + net.pipes[id].n; ++k) net.lin[k] = 250.0f;        // absorptive packing
 }
 
+// The filter lies flat across the whole air box
+void Engine::coupleFormula() {
+    const Pipe& pl = net.pipes[iPlenum];
+    for (int k = pl.o; k < pl.o + pl.n; ++k) filter_.push_back({net.pipes[iDirty[0]].o, k, float(0.070 / pl.n), 9.0f, 0.03f, 0});
+}
+
 void Engine::coupleBike() {
     const EngineSpec& s = spec;
     const Pipe& pl = net.pipes[iPlenum];
@@ -262,7 +288,7 @@ void Engine::coupleBike() {
 }
 
 std::vector<int> Engine::exhaustPath(int c) const {
-    if (spec.machine != Machine::Lfa) return {iPrimary[c], iSecondary[secondaryOf(spec, c)], iExh[0]};
+    if (spec.machine != Machine::Lfa && spec.machine != Machine::Ca2006) return {iPrimary[c], iSecondary[secondaryOf(spec, c)], iExh[0]};
     return {iPrimary[c], iExh[cylLayout(spec, c).bank]};
 }
 
@@ -279,7 +305,7 @@ void Engine::build() {
     };
     scatter(&Deviation::fuel, 0.020); scatter(&Deviation::burn, 0.055); scatter(&Deviation::inCam, 1.7 * kDeg); scatter(&Deviation::exCam, 1.7 * kDeg);
     std::fill(std::begin(iHorn), std::end(iHorn), -1);
-    if (s.machine == Machine::Miata) buildMiata(); else if (s.motorcycle()) buildBike(); else buildLfa();
+    if (s.machine == Machine::Miata) buildMiata(); else if (s.motorcycle()) buildBike(); else if (s.machine == Machine::Ca2006) buildFormula(); else buildLfa();
     net.finalize(float(ctl.pAmb));
 
     // Runner positions along the surge tank follow the bore pitch.
@@ -290,7 +316,7 @@ void Engine::build() {
         plenumCell[i] = pl.o + clampv(int(x / pl.dx), 0, pl.n - 1);
     }
     filter_.clear(); perf_.clear(); through_.clear();
-    if (s.machine == Machine::Miata) coupleMiata(); else if (s.motorcycle()) coupleBike(); else coupleLfa();
+    if (s.machine == Machine::Miata) coupleMiata(); else if (s.motorcycle()) coupleBike(); else if (s.machine == Machine::Ca2006) coupleFormula(); else coupleLfa();
     // Exhaust wall thermal model.
     wallCells.clear(); wallC.clear(); wallExt.clear(); wallCond.clear();
     for (const Pipe& q : net.pipes) {
@@ -368,7 +394,7 @@ void Engine::reset(bool warm) {
         cyl[i].exV.y = cyl[i].exCam;
     }
     car = Vehicle();
-    car.shiftTime = spec.shiftTime;
+    car.shiftTime = spec.shiftTime; car.gears = spec.gearCount;
     clutchFoot_ = 0;
     mount = MountMotion();
     dyno.clear();
@@ -425,11 +451,11 @@ void Engine::airMiata(float h) {
     net.connectVolume(net.right(iDuct[1]), net.pipes[iPlenum].o, 1.0f, 0.4f, 0.0f, h);      // the throttle is at the front, before cylinder 1
 }
 
-void Engine::airBike(float h) {
+void Engine::airRam(float h) {
     // Rushing into the ducts, the oncoming air brings its dynamic pressure with it
     const float Ta = float(ctl.Tamb), ram = ctl.mode == LoadMode::Road ? float(spec.ramGain * 0.5 * ctl.pAmb / (kRAir * ctl.Tamb) * car.v * car.v) : 0.0f;
     const int d = net.pipes[iDirty[0]].o;
-    for (int b = 0; b < 2; ++b) {
+    for (int b = 0; b < 2 && iSnork[b] >= 0; ++b) {
         const PipeEnd mouth = net.left(iSnork[b]);
         const EndFlow m = net.connectAtmosphere(mouth, float(ctl.pAmb) + ram, Ta, 1.0f, 0.15f, radSn_[b], h);
         src.snorkQ[b] = m.vel * mouth.A;
@@ -444,7 +470,7 @@ void Engine::exhaustLfa(float h) {
         PipeEnd in[kMaxThrows];
         for (int t = 0; t < spec.throws; ++t) in[t] = net.right(iPrimary[2 * t + b]);
         net.connectMerge(in, spec.throws, net.left(iExh[b]));
-        if (!spec.stockExhaust()) {
+        if (!spec.chambers()) {
             const PipeEnd end = net.right(iExh[b]);
             net.connectMerge(&end, 1, net.left(iTip[b]));
         } else {
@@ -466,7 +492,7 @@ void Engine::exhaustLfa(float h) {
     for (Coupling& q : through_) net.connectCells(q.a, q.b, q.area, q.loss, q.len, q.m, h);
     src.tipU[2] = src.tipQ[2] = 0;
     for (int k = 0; k < spec.outlets(); ++k) {
-        if (spec.stockExhaust()) net.connectVolume(net.left(iTip[k]), across(iMufR, (k - 1) * kTipX), 1.0f, 0.4f, 0.0f, h);
+        if (spec.chambers()) net.connectVolume(net.left(iTip[k]), across(iMufR, (k - 1) * kTipX), 1.0f, 0.4f, 0.0f, h);
         const PipeEnd mouth = net.right(iTip[k]);
         const EndFlow f = net.connectAtmosphere(mouth, pa, Ta, 1.0f, 0.3f, radTip_[k], h);
         src.tipU[k] = -f.vel;
@@ -530,7 +556,7 @@ void Engine::gasStep(float h) {
     net.fluxes();
     for (const auto* shut : {&chambers_, &unused_}) for (int id : *shut) { net.setWall(net.left(id)); net.setWall(net.right(id)); }
 
-    if (spec.machine == Machine::Miata) airMiata(h); else if (spec.motorcycle()) airBike(h); else airLfa(h);
+    if (spec.machine == Machine::Miata) airMiata(h); else if (spec.motorcycle() || spec.machine == Machine::Ca2006) airRam(h); else airLfa(h);
     const float pa = float(ctl.pAmb);
     const Pipe& pl = net.pipes[iPlenum];
     // The tank's panels feel the pressure along its whole length: waves that slosh from end to end cancel out on them.
@@ -571,7 +597,7 @@ void Engine::gasStep(float h) {
         fIn_[i] = net.connectCylinder(net.right(iPort[i]), pc, Tc, yp, yf, gc, float(PoppetValve::flowArea(spec.intake, c.inV.y)));
         fEx_[i] = net.connectCylinder(net.left(iPrimary[i]), pc, Tc, yp, yf, gc, float(PoppetValve::flowArea(spec.exhaust, c.exV.y)));
         // Port injection onto the back of the valves: part flies into the air, part wets the wall and evaporates.
-        const double dose = std::min(inject[i], kInjector * h);
+        const double dose = std::min(inject[i], spec.injector * h);
         const double ev = film[i] * h / tauF;
         inject[i] -= dose;
         film[i] += X * dose - ev;
@@ -579,11 +605,12 @@ void Engine::gasStep(float h) {
         const Pipe& po = net.pipes[iPort[i]];
         // Spread the spray along the port. It brings 30 % of the local specific energy, which leaves the charge
         // about 15 K cooler once evaporated: the rest of the latent heat comes from the hot port and valves.
-        for (int k = 0; k < po.n; ++k) {
-            const int q = po.o + k;
-            const float m1 = mf / float(po.n);
-            net.addSource(q, m1, 0.3f * m1 * net.p[q] / (net.gm1[q] * net.r[q]), 0.0f, m1);
-        }
+        const Pipe& tr = net.pipes[iTrumpet[i]];
+        const int above = spec.overhead ? tr.n : 0;                      // from up there it is spread along the trumpet as well
+        const float warmth = float(spec.sprayWarmth), m1 = mf / float(po.n + above);
+        const auto spray = [&](int q) { net.addSource(q, m1, warmth * m1 * net.p[q] / (net.gm1[q] * net.r[q]), 0.0f, m1); };
+        for (int k = 0; k < po.n; ++k) spray(po.o + k);
+        for (int k = 0; k < above; ++k) spray(tr.o + k);
         accFuel_ += dose;
     }
     if (!single) src.throttleU = uth / spec.cylinders;
@@ -612,7 +639,7 @@ void Engine::crankStep(double h) {
     double tq[kMass]{}, Je[kMass];
     for (int i = 0; i <= fly; ++i) Je[i] = J[i];
     gasTorque = 0;
-    double fTotal = 0, combust = 0;
+    double fTotal = 0, valveLoss = 0, combust = 0;
     const double muB = muBearing_;
     for (int i = 0; i < spec.cylinders; ++i) {
         Cylinder& c = cyl[i];
@@ -638,6 +665,7 @@ void Engine::crankStep(double h) {
         const double Tv = 2.0 * (c.inV.contact * c.inSlope + c.exV.contact * c.exSlope);
         const double Tvf = 2.0 * (std::fabs(c.inV.contact) + std::fabs(c.exV.contact)) * spec.followerMu * 0.050 * std::tanh(w / 1.5);
         tq[1] -= Tv + Tvf;
+        if (spec.hurriesValves()) valveLoss += Tv;          // at such speeds valves do not hand back all they were given: what lands on a cam or a seat too fast is lost
         fTotal += Tvf;
         valveFriction_ += Tvf * std::fabs(w) * h;
         // Rod bearing load in the rotating frame of the pin.
@@ -652,16 +680,18 @@ void Engine::crankStep(double h) {
     // Petroff friction of the main and rod bearings, cam bearings, windage.
     const double Tb = (spec.bearingDrag * muB * wr + spec.bearingFixed + spec.bearingRise * n9 + spec.windage * n9 * n9) * sgn;
     for (int t = 0; t < spec.throws; ++t) tq[2 + t] -= Tb / spec.throws;
-    // Oil pumps, water pump, alternator (fans included).
+    // Oil pumps, water pump, alternator (fans included). They hold back the front end of the crank. While a flywheel keeps the other end steady, either
+    // end tells which way that is. Without one the two ring against each other, and drag that went by the wrong end would keep them ringing for ever.
+    const double front = spec.hurriesValves() ? std::tanh(om[1] / 1.5) : sgn;
     const double Tp = (oilPressure * spec.oilPump / (2 * kPi * 0.72) + spec.waterDrag * n9 + spec.waterDragRise * n9 * n9 +
-                       (spec.electrics + spec.fanPower * (thermal.rad[0].fan + thermal.rad[1].fan)) / 0.62 / std::max(wr, 90.0)) * sgn;
+                       (spec.electrics + spec.fanPower * (thermal.rad[0].fan + thermal.rad[1].fan)) / 0.62 / std::max(wr, 90.0)) * front;
     tq[1] -= Tp;
     fTotal += Tb + Tp;
     frictionTorque = fTotal;
     fricOilE_ += (Tb + Tp * 0.4) * wr * h;
     // Starter motor on the ring gear.
     const double n = om[fly] / kRpm;
-    starterTorque = ctl.starter && n < 520 ? spec.starterTorque * std::max(0.0, 1.0 - n / 340.0) : 0.0;
+    starterTorque = ctl.starter && n < spec.selfRpm ? spec.starterTorque * std::max(0.0, 1.0 - n / spec.starterFree) : 0.0;
     loadTorque = loadFrom(h);
     tq[fly] += starterTorque - loadTorque;
 
@@ -680,7 +710,7 @@ void Engine::crankStep(double h) {
 
     // Whole-cycle averages. The kinetic-energy change is added back so torque reads true while accelerating.
     accL_ += loadTorque * om[fly] * h;
-    accF_ += fTotal * omega * h;
+    accF_ += (fTotal + valveLoss) * omega * h;
     accAngle_ += omega * h;
     accTime_ += h;
     if (accAngle_ >= 4 * kPi) cycleEnd();
@@ -726,7 +756,7 @@ void Engine::cylinderStep(Cylinder& c, const EndFlow& in, const EndFlow& ex, dou
     // --- Combustion and heat transfer ---
     const double deg = c.phi / kDeg;
     const double rel = deg > 360.0 ? deg - 720.0 : deg;            // signed angle from firing TDC, so late sparks work too
-    if (!c.sparked && ctl.ignition && !ctl.cylOff[i] && om[spec.fly()] > 5 && rel >= -ecu.spark[i] && rel > -80.0 && rel < 40.0) { c.spark(kin, comb, time, rng); c.kTurb *= 1.0 + dev[i].burn; }
+    if (!c.sparked && ctl.ignition && !ctl.cylOff[i] && !ecu.sparkCut && om[spec.fly()] > 5 && rel >= -ecu.spark[i] && rel > -80.0 && rel < 40.0) { c.spark(kin, comb, time, rng); c.kTurb *= (1.0 + dev[i].burn) * spec.tumble; }
     if (c.sparked && c.burning) c.burn(kin, comb, Sp, time, h, spec.fuelRON);
     else c.heatRate = 0;
     if (c.knockAmp > 1.0) {   // first circumferential acoustic mode of the bore
@@ -756,16 +786,19 @@ void Engine::cylinderStep(Cylinder& c, const EndFlow& in, const EndFlow& ex, dou
         if (std::fabs(aIn) > 0.5 * std::max(spec.intake.duration, spec.intakeLow.duration) * kDeg) c.inHigh = ecu.vtec;
         if (std::fabs(aEx) > 0.5 * std::max(spec.exhaust.duration, spec.exhaustLow.duration) * kDeg) c.exHigh = ecu.vtec;
     }
-    lobe(c, false).eval(aIn, c.inCam, c.inSlope);
-    const double closer = spec.desmo ? spec.closerStiff : 0.0;
-    c.inV.step(spec.intake, c.inCam, c.inSlope * w, 0.0, h, closer, spec.closerGap);
-    lobe(c, true).eval(aEx, c.exCam, c.exSlope);
-    c.exV.step(spec.exhaust, c.exCam, c.exSlope * w, -std::max(0.0, c.p - double(net.p[net.pipes[iPrimary[i]].o])) * circArea(spec.exhaust.dia) * (c.exV.y < 1e-3 ? 1.0 : 0.3), h, closer, spec.closerGap);
+    const CamProfile inLobe = lobe(c, false), exLobe = lobe(c, true);
+    inLobe.eval(aIn, c.inCam, c.inSlope);
+    ValveTrain train{spec.desmo ? spec.closerStiff : 0.0, spec.closerGap, spec.gasSpring, spec.camStiff, spec.camDamp};
+    if (spec.hurriesValves()) { train.lobe = &inLobe; train.at = aIn; train.turns = w; }
+    c.inV.step(spec.intake, c.inCam, c.inSlope * w, 0.0, h, train);
+    exLobe.eval(aEx, c.exCam, c.exSlope);
+    if (spec.hurriesValves()) { train.lobe = &exLobe; train.at = aEx; }
+    c.exV.step(spec.exhaust, c.exCam, c.exSlope * w, -std::max(0.0, c.p - double(net.p[net.pipes[iPrimary[i]].o])) * circArea(spec.exhaust.dia) * (c.exV.y < 1e-3 ? 1.0 : 0.3), h, train);
     if (c.inV.seatHit > 0) { src.mechanical += float(c.inV.seatHit * spec.intake.mass); c.inV.seatHit = 0; }
     if (c.exV.seatHit > 0) { src.mechanical += float(c.exV.seatHit * spec.exhaust.mass); c.exV.seatHit = 0; }
 
     // --- Cycle events ---
-    const double inj0 = 380.0 - std::min(330.0, ecu.fuelCmd[i] / kInjector * omega / kDeg);     // injection ends as the intake opens
+    const double inj0 = 380.0 - std::min(330.0, ecu.fuelCmd[i] / spec.injector * omega / kDeg);     // injection ends as the intake opens
     auto crossed = [&](double d) { const double a = phi0 / kDeg; return (a < d && deg >= d) || (deg < a - 360 && (d > a || d <= deg)); };
     if (!c.injected && deg > std::max(30.0, inj0) && deg < 420.0) { inject[i] += ecu.fuelCmd[i] * (1.0 + dev[i].fuel); c.fuelIn = ecu.fuelCmd[i]; c.injected = true; }
     // Tip-in: top up a cylinder whose intake valves are still open if the ECU now expects more air.
@@ -859,7 +892,7 @@ void Engine::wallStep(double h) {
     // The first part of every primary is the port cast into the water-cooled head.
     for (int c = 0; c < spec.cylinders; ++c) {
         const Pipe& q = net.pipes[iPrimary[c]];
-        for (int k = 0; k < q.n && (k + 0.5) * q.dx < kHeadPort; ++k) {
+        for (int k = 0; k < q.n && (k + 0.5) * q.dx < spec.exPortLen; ++k) {
             const double G = 17.0, Th = thermal.head[c], dT = (net.Tw[q.o + k] - Th) * (1.0 - std::exp(-hs * G / 90.0));
             net.Tw[q.o + k] -= float(dT);
             qPortE_[c] += dT * 90.0 / heatRate();
@@ -881,7 +914,7 @@ void Engine::slowStep(double h) {
         if (sweepRpm >= ctl.sweepTo) sweepDone = true;
     } else sweepRpm = 0;
 
-    ecu.torqueCut = 1.0;
+    ecu.torqueCut = 1.0; ecu.sparkCut = false;
     if (ctl.mode == LoadMode::Road) {
         car.brake = ctl.brake; car.clutchPedal = clampv(ctl.clutch, 0.0, 1.0); car.manualClutch = ctl.manualClutch;
         // The revs of an engine that the driver has disconnected say nothing about the gear: wait until the clutch has gripped
@@ -889,10 +922,12 @@ void Engine::slowStep(double h) {
         if (ctl.autoShift && !car.shifting() && clutchFoot_ <= 0) {
             const double up = lerpv(spec.strollUp, 0.992 * spec.redline, std::pow(ctl.pedal, 1.3)), dn = lerpv(spec.strollDown, spec.kickdownRpm, ctl.pedal * ctl.pedal);
             if (car.gear == 0 && ctl.pedal > 0.01 && ecu.running) car.request(1);
-            else if (car.gear > 0 && car.gear < 6 && rpm() > up && car.slip < 0.2) car.request(car.gear + 1);
+            else if (car.gear > 0 && car.gear < spec.gearCount && rpm() > up && car.slip < 0.2) car.request(car.gear + 1);
             else if (car.gear > 1 && rpm() < dn) car.request(car.gear - 1);
         }
-        if (car.shifting() && car.target > 1 && car.shiftT < 0.55 * car.shiftTime) ecu.torqueCut = 0.0;
+        // The fuel goes on during a seamless change, for the cylinders that fill meanwhile will pull when it is over
+        if (spec.seamless && car.up && car.shifting()) ecu.sparkCut = car.gear != car.target || om[spec.fly()] > 1.02 * car.wheel * car.ratio(spec);
+        else if (car.shifting() && car.target > 1 && car.shiftT < 0.55 * car.shiftTime) ecu.torqueCut = 0.0;
         else if (car.launching) ecu.torqueCut = clampv((spec.launchRpm + 300 - rpm()) / 500.0, 0.0, 1.0);
         else ecu.torqueCut = car.traction;
     }
@@ -1001,6 +1036,7 @@ void Engine::step() {
     const double h = dt / substeps;
     src.mechanical = 0;
     for (int k = 0; k < substeps; ++k) {
+        unfinished = dt - h * (k + 1);
         gasStep(float(h));
         crankStep(h);
         for (int i = 0; i < spec.cylinders; ++i) cylinderStep(cyl[i], fIn_[i], fEx_[i], h);

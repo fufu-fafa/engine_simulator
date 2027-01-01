@@ -77,10 +77,10 @@ void SimThread::rebuild(const EngineSpec& s) {
         const Controls c = eng_->ctl; const double rpm = eng_->rpm(); const bool run = ignition_;
         create(s, light_);
         eng_->ctl = c; peak_.clear(); dyno_.clear();
-        if (run && rpm > 400) for (double& o : eng_->om) o = std::min(rpm, s.jitter > 1 ? 3000.0 : 1500.0) * kRpm;      // a light crank would not get past the first compression
+        if (run && rpm > 400) for (double& o : eng_->om) o = std::min(rpm, std::max(s.idleRpm + 500.0, s.lightCrank() ? 3000.0 : 1500.0)) * kRpm;      // a light crank would not get past the first compression
     }, true);
 }
-void SimThread::shift(int g) { queue([this, g] { eng_->car.request(clampv(g, 0, 6)); }); }
+void SimThread::shift(int g) { queue([this, g] { const int to = clampv(g, 0, eng_->spec.gearCount); if (!eng_->car.refuses(eng_->spec, to)) eng_->car.request(to); }); }
 void SimThread::startSweep() { queue([this] { eng_->sweepRpm = 0; eng_->sweepDone = false; eng_->dyno.clear(); dyno_.clear(); }); }
 
 bool SimThread::latest(std::unique_ptr<Snapshot>& s) {
@@ -104,7 +104,8 @@ void SimThread::block() {
     const bool wantLight = s0_.solver == 2 || (s0_.solver == 0 && (light_ || starved_ > 5));
     { std::lock_guard<std::mutex> l(m_); s = set_; s0_ = s; cmds.swap(todo_); if (duck_ <= 0) for (auto& f : quiet_) cmds.push_back(std::move(f)); if (duck_ <= 0) quiet_.clear(); duckTo_ = quiet_.empty() ? 1 : 0; }
     for (auto& f : cmds) f();
-    if (wantLight != light_ || s.exhaust != eng_->spec.exhaustFit || s.matched != (eng_->spec.match != nullptr)) { if (duck_ > 0) duckTo_ = 0; else { refit(wantLight, s.exhaust, s.matched); starved_ = 0; } }
+    const bool other = !eng_->spec.bare && (s.exhaust != eng_->spec.exhaustFit || s.matched != (eng_->spec.match != nullptr));      // one that raced with open pipes has no other
+    if (wantLight != light_ || other) { if (duck_ > 0) duckTo_ = 0; else { refit(wantLight, s.exhaust, s.matched); starved_ = 0; } }
     if (hush_ > 0) { --hush_; duckTo_ = 0; }
     Engine& e = *eng_;
     s.ctl.ignition = ignition_;
@@ -117,7 +118,7 @@ void SimThread::block() {
     ac_->room = s.room;
     ride_.level = s.leveler;
     const bool lfa = e.spec.machine == Machine::Lfa, bike = e.spec.motorcycle();       // the others are hardly silenced as they are
-    ride_.loudest = e.spec.straightPipe() ? (bike ? 126 : lfa ? 118 : 122) : e.spec.raceExhaust() ? (bike ? 120 : lfa ? 111 : 116) : lfa ? 97 : 112;
+    ride_.loudest = e.spec.bare ? 133 : e.spec.straightPipe() ? (bike ? 126 : lfa ? 118 : 122) : e.spec.raceExhaust() ? (bike ? 120 : lfa ? 111 : 116) : lfa ? 97 : 112;
 
     float pcm[kBlock * 2], mono[kBlock];
     const double ts = s.timeScale, adv = ts * e.rate / 48000.0;       // solver steps per output sample

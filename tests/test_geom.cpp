@@ -2,6 +2,7 @@
 #include <chrono>
 #include <cstdio>
 #include <map>
+#include "../src/geom/ca2006.h"
 #include "../src/geom/v4r.h"
 using namespace geo;
 static int fails = 0;
@@ -54,7 +55,7 @@ static void padGap(const v10::EngineSpec& s, float& lo, float& hi) {
     }
 }
 
-int main(int argc, char** argv) {          // lfa, miata, v4r or s1000rr: only the mesh toolkit and that machine
+int main(int argc, char** argv) {          // lfa, miata, v4r, s1000rr or ca2006: only the mesh toolkit and that machine
     const std::string only = argc > 1 ? argv[1] : "";
     const float r = 0.04f, h = 0.1f;
     check("cylinder", cylinder(r, h, 96), kPiF * r * r * h, 0.01);
@@ -81,44 +82,47 @@ int main(int argc, char** argv) {          // lfa, miata, v4r or s1000rr: only t
     std::printf("  meshed in %.0f ms, %d of %zu vertices machined\n", ms, cut, m.v.size());
     {   // The generated machines: equal-length manifolds, clear routing, and a different engine from the same code
         auto req = [](const char* n, bool ok, double v, const char* u) { if (!ok) ++fails; std::printf("  %s %-44s %.4g %s\n", ok ? "PASS" : "FAIL", n, v, u); };
-        const char* title[9] = {"Generated engine", "Generated variant: 90 degrees, 92 x 75.2 mm, 660 mm primaries", "Miata", "Miata, variant: 90 x 106 mm, header 520 + 480 mm, runners 200 mm, plenum 1.6 litres", "Miata, variant: 84 x 80 mm, header 420 + 345 mm, runners 330 mm, plenum 5 litres",
+        const char* title[11] = {"Generated engine", "Generated variant: 90 degrees, 92 x 75.2 mm, 660 mm primaries", "Miata", "Miata, variant: 90 x 106 mm, header 520 + 480 mm, runners 200 mm, plenum 1.6 litres", "Miata, variant: 84 x 80 mm, header 420 + 345 mm, runners 330 mm, plenum 5 litres",
                                 "Panigale V4 R", "Panigale V4 R, variant: 80 x 53.5 mm, header 425 + 465 mm, horns 70 mm",
-                                "S 1000 RR", "S 1000 RR, variant: 78 x 54 mm, header 425 + 320 mm, funnels 60 mm"};
-        for (int variant = 0; variant < 9; ++variant) {
-            const bool bmw = variant > 6, bike = variant > 4, miata = variant > 1 && !bike;
-            if (!only.empty() && only != (bmw ? "s1000rr" : bike ? "v4r" : miata ? "miata" : "lfa")) continue;
-            v10::EngineSpec sp = bmw ? v10::bmwS1000RR() : bike ? v10::panigaleV4R() : miata ? v10::miataK24() : v10::EngineSpec{};
+                                "S 1000 RR", "S 1000 RR, variant: 78 x 54 mm, header 425 + 320 mm, funnels 60 mm",
+                                "CA2006", "CA2006, variant: 95 x 42 mm, headers 530 mm, trumpets 80 mm"};
+        for (int variant = 0; variant < 11; ++variant) {
+            const bool f1 = variant > 8, bmw = variant > 6 && !f1, bike = variant > 4 && !f1, miata = variant > 1 && !bike && !f1;
+            if (!only.empty() && only != (f1 ? "ca2006" : bmw ? "s1000rr" : bike ? "v4r" : miata ? "miata" : "lfa")) continue;
+            v10::EngineSpec sp = f1 ? v10::cosworthCA2006() : bmw ? v10::bmwS1000RR() : bike ? v10::panigaleV4R() : miata ? v10::miataK24() : v10::EngineSpec{};
             if (variant == 1) { sp.bankAngle = 90; sp.bore = 0.092; sp.stroke = 0.0752; sp.borePitch = 0.101; sp.primaryLen = 0.66; }
             if (variant == 3) { sp.bore = 0.090; sp.stroke = 0.106; sp.borePitch = 0.095; sp.primaryLen = 0.52; sp.secondaryLen = 0.48; sp.trumpetLen = 0.20; sp.plenumVol = 0.0016; }
             if (variant == 4) { sp.bore = 0.084; sp.stroke = 0.080; sp.primaryLen = 0.42; sp.secondaryLen = 0.345; sp.trumpetLen = 0.33; sp.plenumVol = 0.0050; }
             if (variant == 6) { sp.bore = 0.080; sp.stroke = 0.0535; sp.primaryLen = 0.425; sp.secondaryLen = 0.465; sp.hornLen = 0.070; }
             if (variant == 8) { sp.bore = 0.078; sp.stroke = 0.054; sp.primaryLen = 0.425; sp.secondaryLen = 0.32; sp.hornLen = 0.060; }
+            if (variant == 10) { sp.bore = 0.095; sp.stroke = 0.042; sp.primaryLen = 0.53; sp.trumpetLen = 0.080; }
             std::printf("%s\n", title[variant]);
             auto e = std::make_unique<v10::Engine>(sp);
             const auto a0 = std::chrono::steady_clock::now();
             const Assembly a = buildAssembly(sp, *e);
             const double sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - a0).count();
-            for (int set = 0; set < 4; ++set) {         // the headers it was sold with, then those made to match each exhaust
+            for (int set = 0; set < (sp.bare ? 1 : 4); ++set) {         // the headers it was sold with, then those made to match each exhaust
                 static const char* const whose[4] = {"", "Headers for the stock exhaust", "Headers for the racing exhaust", "Headers for straight pipes"};
                 const v10::EngineSpec q = set ? sp.fitted(v10::ExhaustFit(set - 1), true) : sp;
                 const Routing& r = set ? a.matched[set - 1] : a;
                 if (set) std::printf(" %s, %.0f x %.1f mm\n", whose[set], q.primaryLen * 1e3, q.primaryDia * 1e3);
                 float lo = 1e9f, hi = 0;
                 for (int i = 0; i < q.cylinders; ++i) { lo = std::min(lo, r.headerLen[i]); hi = std::max(hi, r.headerLen[i]); }
-                req(miata || bike ? "spread between the four primaries" : "spread between the ten primaries", hi - lo < 0.004f, (hi - lo) * 1e3, "mm");
+                req(f1 ? "spread between the eight primaries" : miata || bike ? "spread between the four primaries" : "spread between the ten primaries", hi - lo < 0.004f, (hi - lo) * 1e3, "mm");
                 req("mean developed length against the solver", std::fabs(0.5f * (lo + hi) - float(q.primaryLen)) < 0.004f, 0.5 * (lo + hi) * 1e3, "mm");
                 if (miata || bike) req(bike ? "length of either secondary against the solver" : "mean length of the secondaries against the solver", std::fabs(r.secondaryLen - float(q.secondaryLen)) < 0.004f, r.secondaryLen * 1e3, "mm");
                 req("clearance between tubes", r.headerGap > (bike ? 0.0f : -0.004f), r.headerGap * 1e3, "mm");
                 req("exhaust pipe length against the solver", std::fabs(r.pipeLen - float(q.pipeLen)) < 0.004f, r.pipeLen * 1e3, "mm");
-                const double tail = miata ? q.tipLen : q.throughLen + q.openTailLen;
-                req(miata ? "tailpipe against the solver" : "straight pipe's tail against the solver", std::fabs(r.openTail - float(tail)) < 0.004f, r.openTail * 1e3, "mm");
-                if (!miata) req("racing exhaust, last pipe against the solver", std::fabs(r.raceTail - float(q.race.tailLen + (q.race.linkLen > 0 ? 0 : q.throughLen))) < 0.004f, r.raceTail * 1e3, "mm");
+                const double tail = miata || f1 ? q.tipLen : q.throughLen + q.openTailLen;
+                req(miata || f1 ? "tailpipe against the solver" : "straight pipe's tail against the solver", std::fabs(r.openTail - float(tail)) < 0.004f, r.openTail * 1e3, "mm");
+                if (!miata && !f1) req("racing exhaust, last pipe against the solver", std::fabs(r.raceTail - float(q.race.tailLen + (q.race.linkLen > 0 ? 0 : q.throughLen))) < 0.004f, r.raceTail * 1e3, "mm");
                 if (q.race.linkLen > 0) req("  and the pipe up to its fork", std::fabs(r.raceLink - float(q.throughLen + q.race.linkLen)) < 0.004f, r.raceLink * 1e3, "mm");
-                if (bike) { req("exhaust tubes: tightest bend, in tube radii", r.bendMargin > 1.15f, r.bendMargin, ""); req("  and least room between stretches of one tube", r.selfGap > 0, r.selfGap * 1e3, "mm"); }
+                if (bike || f1) { req("exhaust tubes: tightest bend, in tube radii", r.bendMargin > 1.15f, r.bendMargin, ""); req("  and least room between stretches of one tube", r.selfGap > 0, r.selfGap * 1e3, "mm"); }
             }
             {   // Every exhaust is complete: each has parts of its own, and where its gas comes out there is the end of a pipe
                 const v10::Layout lay(sp);
                 for (bool matched : {false, true}) for (v10::ExhaustFit f : {v10::ExhaustFit::Stock, v10::ExhaustFit::Race, v10::ExhaustFit::Straight}) {
+                    if (sp.bare && (matched || f != v10::ExhaustFit::Stock)) continue;        // it has only one
                     static const char* name[3] = {"outlets of the stock exhaust, from its pipes", "outlets of the racing exhaust, from its pipes", "outlets of the straight pipes, from them"};
                     const v10::EngineSpec q = sp.fitted(f, matched);
                     float off = 0; int own = 0;
@@ -128,7 +132,7 @@ int main(int argc, char** argv) {          // lfa, miata, v4r or s1000rr: only t
                         for (const Part& p : a.parts) if (p.group == gExhaust && !p.hidden && fits(p.fit, f, matched)) for (const Vertex& v : a.meshes[size_t(p.mesh)].v) if (const Vec3 w = p.rest.point(v.p); length(w - at) < 0.055f && std::fabs(dot(w - at, normalize(v3(lay.out)))) < 0.006f) { mean += w; n += 1; }
                         off = std::max(off, n > 20 ? length(mean / n - at) : 1.0f);
                     }
-                    req(name[int(f)], own > 0 && off < 0.008f, off * 1e3, "mm");
+                    req(sp.bare ? "outlets of its only exhaust, from its pipes" : name[int(f)], (sp.bare || own > 0) && off < 0.008f, off * 1e3, "mm");
                 }
             }
             size_t nan = 0, empty = 0;
@@ -144,6 +148,24 @@ int main(int argc, char** argv) {          // lfa, miata, v4r or s1000rr: only t
                 req("drive shafts off the rear axle by", axle < 0.001f, axle * 1e3, "mm");
                 req("propeller shaft in sight, short of the gearbox by", std::fabs(front - float(lay.transaxle.x)) < 0.005f, (front - lay.transaxle.x) * 1e3, "mm");
                 req("  and of the rear axle by", back - lay.rearDiff.x < 0.22f, (back - lay.rearDiff.x) * 1e3, "mm");
+            }
+            if (f1) {                              // what is published of its size, and gears that agree with the solver
+                using L = Ca2006Lines; const Datums d(sp); const L g(d);
+                float lowest = 0, off = 0, front = -1e9f, back = 1e9f, side = 0;
+                for (const Part& q : a.parts) if (q.group == gBlock || q.group == gFront || q.group == gHeads || q.group == gCovers) for (const Vertex& v : a.meshes[size_t(q.mesh)].v) {
+                    const Vec3 w = q.rest.point(v.p);
+                    if (q.name == "sump") lowest = std::min(lowest, w.y);
+                    if (q.name == "cylinder block" || q.name == "timing gear case") { front = std::max(front, w.x); back = std::min(back, w.x); side = std::max(side, std::fabs(w.z)); }
+                }
+                req("floor of the sump under the crank's axis (58 or more)", lowest < -0.0575f && lowest > -0.0630f, -lowest * 1e3, "mm");
+                req("block and gear case, length (display engine: 630 overall)", front - back > 0.45f && front - back < 0.63f, (front - back) * 1e3, "mm");
+                req("bores apart by (106.5 in the rules)", std::fabs(d.pitch - 0.1065f) < 1e-5f, d.pitch * 1e3, "mm");
+                const auto apart = [&](Vec3 p, Vec3 q, int a, int b) { off = std::max(off, std::fabs(std::hypot(p.y - q.y, p.z - q.z) - 0.5f * g.module * float(a + b))); };
+                for (int b = 0; b < 2; ++b) { apart({}, g.pair[b], L::kCrank, L::kBig); apart(g.pair[b], g.idler[b], L::kSmall, L::kIdler); for (int e = 0; e < 2; ++e) apart(g.idler[b], g.cam[b][e], L::kIdler, L::kCam); apart({}, g.pumpIdler[b], L::kNose, L::kPumpIdler); apart(g.pumpIdler[b], g.pump[b], L::kPumpIdler, L::kPump); }
+                req("timing gears: axes out of mesh by at most", off < 2e-5f, off * 1e3, "mm");
+                double wrong = std::fabs(double(L::kCrown) / L::kBevel * L::kAxle / L::kDrop / sp.finalDrive - 1);
+                for (int k = 0; k < sp.gearCount; ++k) wrong = std::max(wrong, std::fabs(double(L::kGearOut[k]) / L::kGearIn[k] / sp.gears[k] - 1));
+                req("gearbox: teeth against the solver's ratios", wrong < 1e-9, wrong * 100, "%");
             }
             // Every part must be a closed surface: capped sections and glass views rely on it
             std::vector<long> open(a.parts.size(), 0);

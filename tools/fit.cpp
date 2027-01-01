@@ -17,7 +17,7 @@ int main(int argc, char** argv) {
         else if (argv[i][0] == '-' && i + 1 < argc) { from.push_back({argv[i], atof(argv[i + 1])}); ++i; }
         else budget = atof(argv[i]);
     }
-    const bool miata = car == Machine::Miata, bike = car == Machine::V4r, bmw = car == Machine::S1000rr;
+    const bool miata = car == Machine::Miata, bike = car == Machine::V4r, bmw = car == Machine::S1000rr, f1 = car == Machine::Ca2006;
     const EngineSpec s = specOf(car); const CombustionModel cm;      // the search starts from the current specification
     // LFA, published: 480 Nm at 6,800, 412 kW (452 Nm) at 8,700, and at least 432 Nm from 3,700 to 9,000 rpm.
     std::vector<Aim> target = {{3700, 441, 1.4}, {4300, 446, 1.2}, {5200, 458, 0.7}, {6000, 468, 0.7}, {6800, 480, 1.6}, {7800, 468, 0.8}, {8700, 452, 1.6}, {9000, 440, 1.0}};
@@ -58,16 +58,28 @@ int main(int argc, char** argv) {
              {"-De", 0.0500, 0.0620, s.pipeDia, 0.0012}, {"-Lpipe", 0.095, 0.130, s.pipeLen, 0.005}, {"-Dtip", 0.0440, 0.0540, s.tipDia, 0.0010}, {"-Du", 288, 312, s.intake.duration, 3}, {"-Li", 0.0100, 0.0110, s.intake.lift, 0.0002}, {"-Dul", 240, 285, s.intakeLow.duration, 4}, {"-Lil", 0.0072, 0.0094, s.intakeLow.lift, 0.0003},
              {"-Dx", 276, 302, s.exhaust.duration, 3}, {"-Lx", 0.0082, 0.0092, s.exhaust.lift, 0.0002}, {"-Cf", 0.80, 0.87, s.intake.flowMax, 0.012}, {"-Cfx", 0.72, 0.82, s.exhaust.flowMax, 0.012}};
     }
+    if (f1) {
+        // Published: two points. A racing engine of that time pulls evenly from one to the other and on to its limiter; below, where nobody drives it,
+        // the curve may do as it likes. (The values in spec.h came out of damped least squares over these same dimensions.)
+        const auto at = [](double rpm, double kW) { return kW * 1e3 / (rpm * kRpm); };
+        target = {{12500, 232, 0.10}, {14500, 258, 0.3}, {15800, 281, 0.7}, {Ca2006Data::torqueRpm, Ca2006Data::torqueNm, 1.6}, {18200, 286.5, 1.0}, {Ca2006Data::powerRpm, at(Ca2006Data::powerRpm, Ca2006Data::powerKW), 1.8}, {19700, 271, 0.9}};
+        d = {{"-Lt", 0.055, 0.165, s.trumpetLen, 0.006}, {"-Lport", 0.098, 0.120, s.portLen, 0.003}, {"-Dport", 0.0455, 0.0535, s.portDia, 0.0006}, {"-Dt", 0.0500, 0.0580, s.throttleDia, 0.0006}, {"-Dtr", 0.0560, 0.0720, s.trumpetDia, 0.0010}, {"-Lp", 0.440, 0.640, s.primaryLen, 0.012},
+             {"-Dp", 0.0360, 0.0460, s.primaryDia, 0.0006}, {"-De", 0.0540, 0.0780, s.pipeDia, 0.0012}, {"-Ltip", 0.100, 0.300, s.tipLen, 0.012}, {"-Du", 308, 330, s.intake.duration, 2}, {"-Dx", 300, 330, s.exhaust.duration, 2}, {"-Lx", 0.0120, 0.0150, s.exhaust.lift, 0.0002}, {"-Cf", 0.70, 0.86, s.intake.flowMax, 0.010}, {"-Cfx", 0.66, 0.82, s.exhaust.flowMax, 0.010}};
+    }
+    // At dead centre the Cosworth's pistons leave the valves next to no room: 13.3 to 1 in a bore of 98 mm is 3.2 mm of height, and pockets cost compression
+    const auto open = [](const ValveSpec& v, double centre) { double y, dy; CamProfile(v).eval(centre * kDeg, y, dy); return y * 1e3; };
+    const auto crowd = [&](const EngineSpec& q) { return f1 ? sqr(std::max(0.0, open(q.intake, q.inPhaseMin) - 3.6)) + sqr(std::max(0.0, open(q.exhaust, q.exPhaseMin) - 3.4)) : 0.0; };
     for (const auto& f : from) for (auto& q : d) if (!std::strcmp(f.first, q.name)) q.x = f.second;
     auto eval = [&](const std::vector<double>& x, std::vector<double>& T) {
-        Setup su; su.spec = s; su.settle = miata ? 0.38 : bike ? 0.80 : bmw ? 0.60 : 0.65; su.measure = miata ? 0.09 : bike || bmw ? 0.15 : 0.12;
+        Setup su; su.spec = s; su.settle = miata ? 0.38 : bike ? 0.80 : bmw ? 0.60 : f1 ? 0.30 : 0.65; su.measure = miata ? 0.09 : bike || bmw ? 0.15 : f1 ? 0.08 : 0.12;
         for (size_t i = 0; i < d.size(); ++i) su.option(d[i].name, x[i]);
         if (miata) { su.spec.trumpetDia = su.spec.runnerDia + 0.003; su.spec.tolerance = 0; su.cm.cyclic = 0; }
+        if (f1) { su.spec.primaryDia2 = su.spec.primaryDia + s.primaryDia2 - s.primaryDia; su.spec.primaryDia3 = su.spec.primaryDia + s.primaryDia3 - s.primaryDia; su.spec.tipDia = su.spec.pipeDia; }
         const size_t na = angles.size();
         std::vector<double> all(target.size() * na);
         parallel(all.size(), threads, [&](size_t k) { Setup u = su; u.inP = angles[k % na]; const Result r = measure(u, target[k / na].rpm); all[k] = r.error.empty() ? r.m.torque : 0; });
         T.assign(target.size(), 0);
-        double e = 0;
+        double e = 50 * crowd(su.spec);
         for (size_t k = 0; k < target.size(); ++k) { for (size_t a = 0; a < na; ++a) T[k] = std::max(T[k], all[k * na + a]); e += target[k].weight * sqr((T[k] - target[k].torque) / 4.5); }
         return e;
     };

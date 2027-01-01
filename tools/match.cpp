@@ -75,6 +75,7 @@ int main(int argc, char** argv) {
         else if (k == "-rounds" && i + 1 < argc) rounds = atoi(argv[++i]);
         else { std::printf("unknown option %s\n", k.c_str()); return 1; }
     }
+    if (spec.bare) { std::printf("it raced with one exhaust only, and its headers were made for that: nothing to match\n"); return 1; }
     const auto t0 = std::chrono::steady_clock::now();
     lfa = spec.machine == Machine::Lfa; miata = spec.machine == Machine::Miata; ducati = spec.machine == Machine::V4r; bmw = spec.machine == Machine::S1000rr;
     const EcuMap& map = *spec.map;

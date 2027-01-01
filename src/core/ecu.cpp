@@ -77,6 +77,25 @@ const EcuMap kS1000rrMap = {
     // cold there is little old gas about to slow the burning: a spark as early as the warm engine likes would hold the crank back
     12500, 0.80, 0.60, 0.25, 0.04, true, true};
 
+const EcuMap kCa2006Map = {
+    // Air measured by tools/airmap.cpp; smoothed by hand at the smallest openings, as above
+    false, {2500, 4000, 6000, 8500, 11000, 13500, 16000, 18000, 19900},
+    {0.0, 0.004, 0.010, 0.022, 0.045, 0.085, 0.15, 0.28, 0.55, 1.0},
+    {{0.120, 0.150, 0.200, 0.305, 0.424, 0.578, 0.804, 0.853, 0.854, 0.854},
+     {0.095, 0.120, 0.155, 0.220, 0.371, 0.456, 0.594, 0.681, 0.639, 0.637},
+     {0.080, 0.100, 0.125, 0.165, 0.280, 0.392, 0.497, 0.733, 0.740, 0.723},
+     {0.072, 0.082, 0.100, 0.145, 0.213, 0.375, 0.470, 0.717, 0.915, 0.888},
+     {0.068, 0.076, 0.092, 0.140, 0.233, 0.334, 0.456, 0.672, 1.035, 1.058},
+     {0.066, 0.074, 0.088, 0.125, 0.211, 0.290, 0.432, 0.608, 1.040, 1.202},
+     {0.066, 0.074, 0.086, 0.115, 0.200, 0.250, 0.391, 0.503, 0.889, 1.267},
+     {0.066, 0.074, 0.084, 0.105, 0.180, 0.250, 0.393, 0.523, 0.920, 1.247},
+     {0.066, 0.074, 0.083, 0.100, 0.165, 0.262, 0.380, 0.509, 0.841, 1.254}},
+    {1000, 3000, 5000, 8000, 11000, 14000, 16500, 18500, 20000}, {10, 30, 47, 45, 45, 48, 48.5, 49.5, 50.5},
+    // No camshaft of that year may be turned; the phasers that this table steers are not there
+    {1000, 3000, 5000, 7000, 9000, 11000, 14000, 17000, 20000}, {113, 113, 113, 113, 113, 113, 113, 113, 113}, {113, 113, 113, 113, 113, 113, 113, 113, 113},
+    // Next to no flywheel, and camshafts that let a third of the old gas back in: a late spark holds the torque that catches it when the revs sag
+    15000, 1.60, 0.40, 0.30, 0.0, true, true};
+
 // Headers and maps to match each exhaust: the stock one, the racing one, the straight pipes. All of it from tools/match.cpp, which looks at
 // full load only; headers within what can be laid out around the engine
 const ExhaustMatch kLfaMatch[3] = {
@@ -142,7 +161,7 @@ double Ecu::airOf(const EngineSpec& s, double load, double rpm) {
 
 double Ecu::speed(const Engine& e) const {
     const double now = e.rpm();
-    if (!e.spec.motorcycle() || now < 700 || now > 5000) return now;
+    if (!e.spec.lightCrank() || now < 700 || now > std::max(5000.0, 2.0 * e.spec.idleRpm)) return now;
     const int n = e.spec.evenBangs();
     const double span = fired[0] - fired[n];
     return fired[n] <= 0 || e.time - fired[0] > 0.75 * span ? now : 120.0 * n / e.spec.cylinders / std::max(span, 1e-3);
@@ -174,12 +193,14 @@ double Ecu::plannedFuel(const Engine& e, int c) const {
 
 void Ecu::onCycle(Engine& e, int i) {
     const auto& L = e.cyl[i].last;
-    // Every cylinder in its turn passes here at the same crank angle: time enough between two of them for a steady reading
-    const double at = e.time - wrapSym(e.cyl[i].phi - 180.0 * kDeg, 4 * kPi) / std::max(e.omega, 1.0), took = std::max(at - strideAt, 1e-4), was = strideRpm;
+    // Every cylinder in its turn passes here at the same crank angle: time enough between two of them for a steady reading. Eight around a light crank
+    // follow each other so closely that it matters which part of a divided step this is
+    const bool close = e.spec.lightCrank() && e.spec.cylinders >= 8;
+    const double at = e.time - (close ? e.unfinished : 0.0) - wrapSym(e.cyl[i].phi - 180.0 * kDeg, 4 * kPi) / std::max(e.omega, 1.0), took = std::max(at - strideAt, 1e-4), was = strideRpm;
     strideRpm = 120.0 / e.spec.cylinders / took;
     strideClimb = (strideRpm - was) / took;
     strideAt = at;
-    if (e.spec.motorcycle()) {
+    if (e.spec.lightCrank()) {
         // Every bang jerks a crank this light along. What it is really doing only shows over a stretch in which they even out:
         // the last whole cycle, and the one before, if they come in pairs; the last two turns if they are evenly spread
         const int n = e.spec.evenBangs();
@@ -216,27 +237,27 @@ void Ecu::step(Engine& e, double dt) {
     const EcuMap& map = *s.map;
     const double rpm = Ecu::speed(e), Tc = e.thermal.mixT, idleAir = map.idleAir;
     const double cold = clampv((345.0 - Tc) / 55.0, 0.0, 1.0), frost = clampv((295.0 - Tc) / 25.0, 0.0, 1.0);
-    running = u.ignition && rpm > 520;
-    cranking = u.starter && rpm < 520 ? 1 : 0;
+    running = u.ignition && rpm > s.selfRpm;
+    cranking = u.starter && rpm < s.selfRpm ? 1 : 0;
     crankTime = cranking ? crankTime + dt : 0.0;
     if (running) sinceStart += dt;
     else if (rpm < 250 || cranking || !u.ignition) sinceStart = 0.0;       // an engine that is lugged down and recovers was not started anew
 
     // --- Limiter and overrun fuel cut ----------------------------------------------------------
-    const bool last = u.mode == LoadMode::DynoHold || u.mode == LoadMode::DynoSweep || (u.mode == LoadMode::Road && e.car.gear == 6);
+    const bool last = u.mode == LoadMode::DynoHold || u.mode == LoadMode::DynoSweep || (u.mode == LoadMode::Road && e.car.gear == s.gearCount);
     const double lim = (u.limiter > 0 ? u.limiter : s.fuelCut) + (s.topCut > 0 && last ? s.topCut - s.fuelCut : 0.0);
     double smooth = 0.006 * (10.0 / s.cylinders);             // s; fewer cylinders, longer waves in the crank's speed
-    if (s.motorcycle()) smooth *= 3.0;                        // and longer still with next to no flywheel
+    if (s.lightCrank()) smooth *= 3.0;                        // and longer still with next to no flywheel
     rpmRate = lag(rpmRate, (rpm - rpmPrev) / dt, dt, smooth);
     rpmPrev = rpm;
     trend = lag(trend, rpmRate, dt, 0.12);
     // Fuel already in the ports burns for another cycle or two, so the cut anticipates the overshoot.
     // Few cylinders jerk the crank along so hard that it has to be timed from one firing to the next.
-    const bool few = s.cylinders < 8;
+    const bool few = s.cylinders < 8 || s.lightCrank();
     double speed = rpm, climb = rpmRate, behind = 0.0;
     const double most = s.quickest;
-    if (few) { speed = strideRpm; climb = strideClimb; behind = (s.motorcycle() ? 60.0 * s.evenBangs() / s.cylinders : 120.0 / s.cylinders) / std::max(rpm, 1000.0); }      // a mean over some stretch is half of that stretch old
-    const double ahead = speed + clampv(climb, 0.0, most) * (0.004 + 150.0 / std::max(rpm, 1000.0) + behind);
+    if (few) { speed = strideRpm; climb = strideClimb; behind = (s.lightCrank() ? 60.0 * s.evenBangs() / s.cylinders : 120.0 / s.cylinders) / std::max(rpm, 1000.0); }      // a mean over some stretch is half of that stretch old
+    const double ahead = speed + clampv(climb, 0.0, most) * (s.cutLead + 150.0 / std::max(rpm, 1000.0) + behind);
     // The harder it climbed, the further the revs have to drop before the fuel returns, or it overshoots at every bounce.
     if (ahead > lim && !limiter) { limiter = true; limiterBand = few ? 60.0 + 0.020 * clampv(climb - 3000.0, 0.0, most) : 160.0; }
     else if (few) limiterBand = lag(limiterBand, 60.0, dt, 0.5);
@@ -359,7 +380,7 @@ void Ecu::step(Engine& e, double dt) {
     intakeFlap = clampv(intakeFlap + clampv(fi - intakeFlap, -dt / 0.25, dt / 0.25), 0.0, 1.0);
 
     // --- Fans, secondary air --------------------------------------------------------------------------
-    const double fc = u.fans >= 0 ? double(u.fans) : smooth01((Tc - 366.0) / 9.0);
+    const double fc = u.fans >= 0 ? double(u.fans) : smooth01((Tc - s.fanOn) / 9.0);
     fanCmd[0] = fanCmd[1] = u.ignition || u.fans == 1 ? fc : 0.0;
     airPump = running && cold > 0.3 && sinceStart < 40.0 ? s.airPump : 0.0;
 }
