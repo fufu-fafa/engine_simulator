@@ -8,9 +8,9 @@ void RadiatorCore::reset(double T) {
     Tout = airOut = T; heat = 0; fan = 0;
 }
 
-void RadiatorCore::step(const EngineSpec& s, double dt, double Q, double Tin, double Tamb, double ram, double rhoC) {
+void RadiatorCore::step(const EngineSpec& s, double dt, double Q, double Tin, double Tamb, double pAmb, double ram, double rhoC) {
     const double face = s.radWidth * s.radHeight, cellV = s.radWater / (kNX * kNY), aCell = face / (kNX * kNY);
-    const double rhoCpAir = 353.0 / Tamb * 1006.0;
+    const double thin = pAmb / 101325.0, rhoCpAir = 353.0 / Tamb * thin * 1006.0;
     const double vFan = 5.8 * fan;
     double qSum = 0, tSum = 0, aSum = 0, vSum = 0, tAir = 0;
     const double qr = Q / kNY;
@@ -22,7 +22,7 @@ void RadiatorCore::step(const EngineSpec& s, double dt, double Q, double Tin, do
             const double r = std::sqrt(x * x + y * y) * s.radWidth;
             const double cover = clampv((0.5 * s.radHeight - r) / 0.02 + 0.5, 0.0, 1.0) * clampv((r - 0.045) / 0.02, 0.15, 1.0);
             const double vf = vFan * (0.25 + 1.0 * cover), v = std::sqrt(ram * ram + vf * vf) + 0.12;
-            const double C = rhoCpAir * v * aCell, ntu = 1.38 * (s.radDepth / 0.048) * std::pow(8.0 / v, 0.45);
+            const double C = rhoCpAir * v * aCell, ntu = 1.38 * (s.radDepth / 0.048) * std::pow(8.0 / (v * thin), 0.45);      // goes by the mass of air that passes
             const double e = 1.0 - std::exp(-ntu);
             const double T = Tc[j][i], q = C * e * (T - Tamb);
             Ta[j][i] = float(Tamb + e * (T - Tamb));
@@ -79,7 +79,7 @@ void ThermalSystem::sub(const ThermalInputs& in, double dt) {
         for (int j = 0; j < s_.throws; ++j) {
             const int i = s_.banks * j + b;
             const double fr = in.frictionPiston / s_.cylinders;
-            const double gL = 150.0 * qf, qLC = gL * (liner[i] - blockC[b][j]);
+            const double gL = 150.0 * girth_ * qf, qLC = gL * (liner[i] - blockC[b][j]);
             const double qPL = 28.0 * (piston[i] - liner[i]);
             const double qPO = 15.0 * clampv(in.oilFlow / s_.oilFlowRef, 0.05, 1.4) * (piston[i] - oilGallery);
             const double qVH = 3.4 * (exValve[i] - head[i]);
@@ -118,7 +118,7 @@ void ThermalSystem::sub(const ThermalInputs& in, double dt) {
     qRad = 0;
     for (int k = 0; k < s_.radiators; ++k) {
         rad[k].fan = lag(rad[k].fan, in.fanCmd[k], dt, 0.7);
-        rad[k].step(s_, dt, core * radFlow, up, in.Tamb, ram, rc);
+        rad[k].step(s_, dt, core * radFlow, up, in.Tamb, in.pAmb, ram, rc);
         ret += core * rad[k].Tout;
         qRad += rad[k].heat;
     }
@@ -136,7 +136,7 @@ void ThermalSystem::sub(const ThermalInputs& in, double dt) {
     qHx = cq * (oilTank - tHx);
     oilGallery += dt * (qo / 1.2e-3 * (tHx - oilGallery));
     oilReturn += dt * (qo / 3.0e-3 * (oilGallery - oilReturn) + heatIn / (cOil * 3.0e-3));
-    const double uaAir = s_.oilCoolMin + s_.oilCoolMax * std::pow(clampv(in.airSpeed / 60.0, 0.0, 1.6), 0.6);
+    const double uaAir = s_.oilCoolMin + s_.oilCoolMax * std::pow(clampv(in.airSpeed / 60.0, 0.0, 1.6) * (in.pAmb / 101325.0), 0.6);      // by the mass of air as well
     const double open = clampv((oilReturn - 368.0) / 22.0, 0.03, 1.0);        // wax thermostat: oil below 95 C skips the cooler
     const double tAc = oilReturn - open * (1.0 - std::exp(-uaAir / (cq * open))) * (oilReturn - in.Tamb);
     qOilAir = cq * (oilReturn - tAc);

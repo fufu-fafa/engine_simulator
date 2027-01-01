@@ -75,7 +75,7 @@ const EcuMap kS1000rrMap = {
     {1000, 3000, 5000, 7000, 9000, 11000, 13000, 14000, 15000}, {101, 101, 101, 101, 101, 101, 101, 101, 101}, {109, 109, 109, 109, 109, 109, 109, 109, 109},
     // Much air for a late spark and for thick oil; and with so little flywheel, gone after any harder the speed hunts. In the
     // cold there is little old gas about to slow the burning: a spark as early as the warm engine likes would hold the crank back
-    12500, 0.80, 0.60, 0.25, 0.04, true, true};
+    12500, 0.80, 0.60, 0.25, 0.04, true, true, true};
 
 const EcuMap kCa2006Map = {
     // Air measured by tools/airmap.cpp; smoothed by hand at the smallest openings, as above
@@ -270,8 +270,9 @@ void Ecu::step(Engine& e, double dt) {
     const bool starved = map.byPressure && manifold < (overrun ? 0.215 : 0.195), coast = closed || starved;
     if (coast && rpm > resume + 450 && sinceStart > 1.0) overrun = true;
     if (!coast || rpm < resume) overrun = false;
-    // Changing down with the clutch open and the throttle shut there is no torque to cut, and an engine on its way to idle needs its fuel
-    if (map.idleApart && closed && e.car.clutch < 0.05) torqueCut = 1.0;
+    // Changing down with the clutch open and the throttle shut there is no torque to cut, and an engine on its way to idle needs its fuel.
+    // Once it is nearly there it has none to spare either, whatever gearbox or slip controller ask for
+    if (map.idleApart && ((closed && e.car.clutch < 0.05) || rpm < idleTarget + 900.0)) torqueCut = 1.0;
     fuelCut = limiter || overrun || torqueCut < 0.05;
 
     // --- Throttles --------------------------------------------------------------------------------
@@ -284,7 +285,10 @@ void Ecu::step(Engine& e, double dt) {
     // Integral action sets the air; a term on acceleration damps the lag between air and torque.
     // Revs already on their way down need no less air: learned away here, it is missing when they arrive.
     const bool falling = err < 0 && trend < -200.0;
-    if (settled && !falling) idleTrim = clampv(idleTrim + map.idleLearn * 9.0e-5 * clampv(err, -250.0, 250.0) * dt, 0.001, 0.16);
+    // Nor do revs hold steady that are just passing the crest of a blip
+    shutFor = closed ? shutFor + dt : 0.0;
+    const bool crest = map.careful && err < 0 && shutFor < 0.6;
+    if (settled && !falling && !crest) idleTrim = clampv(idleTrim + map.idleLearn * 9.0e-5 * clampv(err, -250.0, 250.0) * dt, 0.001, 0.16);
     // Air against the drag of the clutch is lent, not learned: it goes back as soon as the revs are up again, or the
     // engine would drive the car on by itself.
     if (dragged && running) idleLoan = clampv(idleLoan + idleAir * (err > 0 ? 9.0e-5 : 3.0e-4) * clampv(err, -250.0, 250.0) * dt, 0.0, 0.05 * idleAir);
@@ -304,7 +308,9 @@ void Ecu::step(Engine& e, double dt) {
     cmd = std::max(cmd, idleOpen + (1.0 - idleOpen) * std::pow(pedal, 1.75));
     if (u.mode == LoadMode::DynoSweep) cmd = 1.0;
     if (!u.ignition) cmd = 0.0;
-    if (u.mode == LoadMode::Road && torqueCut < 0.99) cmd = e.car.shifting() ? std::min(cmd, 0.10 + cmd * 0.5) : cmd * lerpv(0.12, 1.0, std::pow(torqueCut, 1.6));
+    // The slip controller may take away what the driver asks for, but not what the engine needs to run by itself
+    const double least = map.careful ? std::min(cmd, idleOpen) : 0.0;
+    if (u.mode == LoadMode::Road && torqueCut < 0.99) cmd = e.car.shifting() ? std::min(cmd, 0.10 + cmd * 0.5) : std::max(least, cmd * lerpv(0.12, 1.0, std::pow(torqueCut, 1.6)));
     if (u.throttleHold >= 0) cmd = u.throttleHold;
     throttleCmd = cmd;
     const double rateMax = dt / 0.085;            // full stroke in 85 ms
@@ -345,6 +351,12 @@ void Ecu::step(Engine& e, double dt) {
             const double late = map.byPressure ? 0.15 * clampv(err + 60.0, -300.0, 0.0) : 0.0;
             a = clampv(a + 0.045 * clampv(err, -300.0, 300.0) - 0.0035 * clampv(rpmRate, -3000.0, 3000.0) + late, late < 0 ? -12.0 : 0.0, 42.0);
             if (map.idleBest) a = std::min(a, std::max(bestSpark[i], 0.0));
+        }
+        if (map.careful) {
+            // Far more in this cylinder than the last time, because the throttle was snapped open, burns far quicker. Lit as early as the thin charges
+            // of an idling engine, it is burned out before dead centre, and throws a crank back that is down to a few hundred rpm from squeezing it
+            const double own = e.cyl[i].airTrap / full, more = clampv((own - e.cyl[i].last.air / full - 0.10) / 0.20, 0.0, 1.0);
+            a = lerpv(a, std::min(a, interp(map.sparkRpm, map.spark, rpm) + 16.0 * clampv(0.75 - own, 0.0, 0.6) + std::min(trim[i], 0.0) - knockRetard[i] + u.sparkTrim), more);
         }
         if (cranking) a = clampv(-3.0 + 0.045 * (rpm - 80.0), -3.0, 10.0);       // at cranking speed the charge burns within a few degrees
         else if (s.jitter > 1.0 && rpm < s.kickRpm) a = std::min(a, std::max(-3.0, 0.024 * (rpm - 550.0)));                                     // a crank this light would be thrown back at any speed near this

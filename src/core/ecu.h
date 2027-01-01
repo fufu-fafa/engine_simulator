@@ -12,6 +12,7 @@ struct Ecu {
     double throttleCmd = 0, throttle = 0;       // plate opening, 0..1
     double idleTrim = 0.010, idleTarget = 950;
     double idleLoan = 0;                        // extra plate opening while the clutch drags on the idling engine
+    double shutFor = 0;                         // s since the driver has let go of the throttle
     double spark[kMaxCyl]{}, sparkBase = 15, trim[kMaxCyl]{}, knockRetard[kMaxCyl]{};
     double fuelCmd[kMaxCyl]{};                     // kg for the next injection of each cylinder
     double lambdaTarget = 1.0, lambdaTrim[2] = {1, 1}, lambdaMeas[2] = {1, 1};

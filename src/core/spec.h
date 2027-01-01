@@ -63,6 +63,9 @@ struct EcuMap {
     bool idleBest = false;                          // idle control advances no spark past its best, where still more would cost torque instead of adding any
     bool idleApart = false;                         // the air at idle, where old gas takes much of the room, is learned apart from the rest, and only from
                                                     // cylinders that burned: coasting without fuel they fill with fresh air alone
+    bool careful = false;                           // for a crank so light that one or two lost charges stall it: a throttle snapped open is answered cylinder by
+                                                    // cylinder, with fuel for the air that can still get in and a spark for what has got in; and the air to idle on is safe
+                                                    // from the slip controller, and from being learned away while the revs are only passing by
 };
 extern const EcuMap kLfaMap, kMiataMap, kV4rMap, kS1000rrMap, kCa2006Map;    // in ecu.cpp
 
@@ -261,6 +264,8 @@ struct EngineSpec {
     double shiftTime = 0.20;         // [P] upshift, s
     bool seamless = false;           // the next gear takes over from the last under load, and the clutch stays shut
     double antiStall = 0;            // rpm below which the ECU throws an automatic clutch open, whatever else it is doing; 0 = it does not
+    bool deft = false;               // the automatic works clutch and gears like a rider whose engine has hardly any flywheel: it lets go as fast as the revs drop,
+                                     // and does not change up as long as only the engine is turning fast
     double launchRpm = 4300.0;       // [E] held on the brake, ready to go
     double kickdownRpm = 5200.0;     // [E] flat out the automatic changes down below this
     double quickest = 16000.0;       // [E] rpm/s: the steepest climb the rev limiter has to look ahead for
@@ -651,7 +656,7 @@ inline EngineSpec bmwS1000RR() {
     s.launchRpm = 9000;                    // [P a]
     s.kickdownRpm = 8500; s.strollUp = 4600; s.strollDown = 2600;                         // [E]
     s.quickest = 60000; s.jitter = 5.0;    // [E] a crank as light as this one
-    s.biteRpm = 2200; s.biteRise = 6000; s.gripRpm = 2800; s.dragRpm = 1650;              // [E]
+    s.biteRpm = 2200; s.biteRise = 6000; s.gripRpm = 2800; s.dragRpm = 1650; s.deft = true;              // [E]
 
     // --- The engine is part of the frame [P c] -------------------------------------------------------------------------------
     s.mountMass = 92;                                                                     // [E]

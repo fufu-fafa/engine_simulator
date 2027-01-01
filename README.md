@@ -83,6 +83,8 @@ The S 1000 RR has 29 pipes and chambers (233 cells) and seven masses. It shares 
   cylinder changes over while its valves are shut, as the sleeve on the camshaft can only move then.
 - **Valve springs**, unlike the Ducati: with the limiter raised far enough its valves do float.
 - **A silencer of two chambers under the gearbox and a small packed one at the end** of the pipe behind it.
+- **An engine management that keeps it alive.** With hardly any flywheel, one or two lost charges stall it. A throttle snapped open therefore gets
+  fuel only for the air that can still get in, every cylinder a spark that suits what it has drawn, and the slip controller has to leave it the air it idles on.
 
 The CA2006 has 31 pipes and chambers (246 cells) and seven masses. What is its own:
 

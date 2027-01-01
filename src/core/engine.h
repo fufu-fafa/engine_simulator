@@ -178,6 +178,8 @@ private:
     double k_[kMass - 1]{}, c_[kMass - 1]{};
     int slowCount_ = 0;
     double plate_ = 0, plateSpeed_ = 0;      // the Miata's one throttle, gliding from one ECU step to the next, and how fast
+    double girth_ = 1;                       // the bore against the one this machine was sold with: rings and skirt rub in proportion
+    double mountW_ = 0, mountAlpha_ = 0;     // crank speed at the last mount step, rad/s, and its smoothed rate of change
     double friction_[kMaxCyl]{}, fricPistonE_ = 0, fricOilE_ = 0, pistonP_ = 0, oilP_ = 0;
     double dynoI_ = 0;
     // 720-degree accumulators

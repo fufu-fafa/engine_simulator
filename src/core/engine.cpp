@@ -18,6 +18,7 @@ Engine::Engine(const EngineSpec& s, double r) : spec(s), thermal(s), kin(s), dt(
     k_[0] = 48e3; c_[0] = 5.0;                                  // the damper's rubber
     k_[1] = s.noseStiff; c_[1] = 2.0;
     k_[s.fly() - 1] = s.flyStiff; c_[s.fly() - 1] = 2.5;
+    girth_ = s.bore / specOf(s.machine).bore;
     reset(true);
 }
 
@@ -396,7 +397,7 @@ void Engine::reset(bool warm) {
     car = Vehicle();
     car.shiftTime = spec.shiftTime; car.gears = spec.gearCount;
     clutchFoot_ = 0;
-    mount = MountMotion();
+    mount = MountMotion(); mountAlpha_ = 0;
     dyno.clear();
     time = 0; slowCount_ = 0; dynoI_ = 0; plate_ = plateSpeed_ = 0; accAngle_ = accTime_ = 0;
 }
@@ -624,7 +625,7 @@ double Engine::loadFrom(double h) {
     const double w = om[spec.fly()];
     switch (ctl.mode) {
         case LoadMode::Neutral: dynoI_ = 0; return 0.6 * std::tanh(w / 20.0);
-        case LoadMode::Road: dynoI_ = 0; return car.step(spec, w, ctl.pedal, ctl.Tamb, h);
+        case LoadMode::Road: dynoI_ = 0; return car.step(spec, w, ctl.pedal, ctl.Tamb, ctl.pAmb, h);
         default: break;
     }
     const double target = (ctl.mode == LoadMode::DynoHold ? ctl.dynoRpm : sweepRpm) * kRpm, e = w - target;
@@ -652,8 +653,8 @@ void Engine::crankStep(double h) {
         const double load = std::sqrt(1.0 + std::max(0.0, P - 1e5) / 2.2e6);
         const double Fa = (P - crankcase) * Ap - mRec * (ddx * w * w);
         sideForce[i] = Fa * c.mo.sinPsi / c.mo.cosPsi;
-        const double Ff = (26.0 + 9.0e-5 * std::max(0.0, P - 1e5)) * std::exp(-av / 1.1) + 235.0 * std::sqrt(muL * av) * load +
-                          640.0 * muL / (1.0 + muL / 0.06) * av +      // multigrade oil thins in the sheared skirt film
+        const double Ff = girth_ * ((26.0 + 9.0e-5 * std::max(0.0, P - 1e5)) * std::exp(-av / 1.1) + 235.0 * std::sqrt(muL * av) * load +
+                                    640.0 * muL / (1.0 + muL / 0.06) * av) +      // multigrade oil thins in the sheared skirt film
                           0.008 * std::fabs(sideForce[i]);
         const double Tf = Ff * std::fabs(dx) * std::tanh(w / 1.5);
         friction_[i] = Ff * av;
@@ -800,11 +801,13 @@ void Engine::cylinderStep(Cylinder& c, const EndFlow& in, const EndFlow& ex, dou
     // --- Cycle events ---
     const double inj0 = 380.0 - std::min(330.0, ecu.fuelCmd[i] / spec.injector * omega / kDeg);     // injection ends as the intake opens
     auto crossed = [&](double d) { const double a = phi0 / kDeg; return (a < d && deg >= d) || (deg < a - 360 && (d > a || d <= deg)); };
-    if (!c.injected && deg > std::max(30.0, inj0) && deg < 420.0) { inject[i] += ecu.fuelCmd[i] * (1.0 + dev[i].fuel); c.fuelIn = ecu.fuelCmd[i]; c.injected = true; }
-    // Tip-in: top up a cylinder whose intake valves are still open if the ECU now expects more air.
-    if (c.injected && deg < 470.0 && ecu.fuelCmd[i] > 1.06 * c.fuelIn + 0.2e-6) {
-        inject[i] += (ecu.fuelCmd[i] - c.fuelIn) * (1.0 + dev[i].fuel);
-        c.fuelIn = ecu.fuelCmd[i];
+    if (!c.injected && deg > std::max(30.0, inj0) && deg < 420.0) { inject[i] += ecu.fuelCmd[i] * (1.0 + dev[i].fuel); c.fuelIn = c.fuelAsked = ecu.fuelCmd[i]; c.injected = true; }
+    // Tip-in: top up a cylinder whose intake valves are still open if the ECU now expects more air. Halfway down, though, a piston has gone half its way
+    // behind closed plates, and that air is lost: fuel for a full cylinder would drown the little that still comes.
+    if (c.injected && deg < 470.0 && ecu.fuelCmd[i] > 1.06 * c.fuelAsked + 0.2e-6) {
+        const double want = spec.map->careful && deg > 360.0 ? c.fuelIn + (ecu.fuelCmd[i] - c.fuelAsked) * (1.0 - c.x / spec.stroke) : ecu.fuelCmd[i];
+        inject[i] += (want - c.fuelIn) * (1.0 + dev[i].fuel);
+        c.fuelIn = want; c.fuelAsked = ecu.fuelCmd[i];
     }
     if (crossed(600.0)) c.injected = false;
     if (inBefore > 0 && c.inV.y <= 0 && deg > 500 && deg < 660) {                                // intake valve closing
@@ -921,8 +924,9 @@ void Engine::slowStep(double h) {
         clutchFoot_ = ctl.clutch >= 0.05 ? 0.4 : clutchFoot_ - h;
         if (ctl.autoShift && !car.shifting() && clutchFoot_ <= 0) {
             const double up = lerpv(spec.strollUp, 0.992 * spec.redline, std::pow(ctl.pedal, 1.3)), dn = lerpv(spec.strollDown, spec.kickdownRpm, ctl.pedal * ctl.pedal);
+            const bool gripped = !spec.deft || car.wheel * car.ratio(spec) > 0.85 * om[spec.fly()];         // an automatic clutch can have let go as well
             if (car.gear == 0 && ctl.pedal > 0.01 && ecu.running) car.request(1);
-            else if (car.gear > 0 && car.gear < spec.gearCount && rpm() > up && car.slip < 0.2) car.request(car.gear + 1);
+            else if (car.gear > 0 && car.gear < spec.gearCount && rpm() > up && car.slip < 0.2 && gripped) car.request(car.gear + 1);
             else if (car.gear > 1 && rpm() < dn) car.request(car.gear - 1);
         }
         // The fuel goes on during a seamless change, for the cylinders that fill meanwhile will pull when it is over
@@ -1013,10 +1017,10 @@ void Engine::mountStep(double h) {
             M[1] += -X * fz; M[2] += X * fy;
         }
     static constexpr double alphaTau = 0.004;
-    static thread_local double wPrev = 0, alpha = 0;
-    alpha += ((w - wPrev) / h - alpha) * std::min(1.0, h / alphaTau);
-    wPrev = w;
-    M[0] += inertia() * alpha;
+    if (time <= 0) mountW_ = w;                    // an engine put together at speed has not just been flung up to it
+    mountAlpha_ += ((w - mountW_) / h - mountAlpha_) * std::min(1.0, h / alphaTau);
+    mountW_ = w;
+    M[0] += inertia() * mountAlpha_;
     const double mass = spec.mountMass;
     const auto &I = spec.mountInertia, &kT = spec.mountStiff, &kR = spec.mountTwist;
     for (int i = 0; i < 3; ++i) {

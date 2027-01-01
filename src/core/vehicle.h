@@ -18,6 +18,7 @@ struct Vehicle {
     double slip = 0, accel = 0;
     double brake = 0;                   // 0..1
     double clutchTorque = 0;
+    double pull = 0;                    // the same, averaged over the pulses of the engine; negative while the car drives the engine
     double wing = 0;                    // rear wing, 0 retracted .. 1 raised
     double traction = 1;                // share of torque the slip controller allows
     bool staged = false;                // held on the brake, ready to launch
@@ -36,7 +37,7 @@ struct Vehicle {
     bool refuses(const EngineSpec& s, int g) const { return s.seamless && g > 0 && g < gear && g <= s.gearCount && wheel * s.primaryGear * s.gears[g - 1] * s.finalDrive > s.fuelCut * kRpm; }
 
     // Returns the torque the driveline takes from the flywheel.
-    double step(const EngineSpec& s, double engineW, double pedal, double Tamb, double dt) {
+    double step(const EngineSpec& s, double engineW, double pedal, double Tamb, double pAmb, double dt) {
         const bool was = shifting(), swift = s.seamless && up;           // seamless: on the way up, the next gear is in before the last has let go,
         shiftT += dt;
         if (was && (swift || shiftT >= 0.45 * shiftTime) && gear != target) gear = target;
@@ -56,7 +57,9 @@ struct Vehicle {
         // Braked wheels can drag a light engine down faster than a clutch opens
         caught = s.antiStall > 0 && !manualClutch && engineW < (s.antiStall + (caught ? 300.0 : 0.0)) * kRpm;
         if (caught) want = 0.0;
-        clutch = lag(clutch, want, dt, caught ? 0.004 : 0.018);
+        // So can standing ones, when the throttle is shut just as the clutch bites
+        const bool quick = caught || (s.deft && !manualClutch && !shifting() && want < clutch && wg < s.gripRpm * kRpm);
+        clutch = lag(clutch, want, dt, quick ? 0.004 : 0.018);
         const bool was2 = launching;
         launching = staged || (!manualClutch && gear == 1 && !shifting() && wg < 0.93 * engineW && wg < (s.launchRpm - 100) * kRpm && pedal > 0.4 && clutchPedal < 0.5);
         if (was2 && !launching) traction = std::max(traction, 0.80);
@@ -64,15 +67,15 @@ struct Vehicle {
         clutchTorque = clampv(220.0 * (engineW - wg), -cap, cap);
         // Tyre force from longitudinal slip.
         const double G = 9.81, rad = s.tyreRadius;
+        const double thin = pAmb / 101325.0, rho = 353.0 / Tamb * thin;      // up a mountain there is less air to push aside, and to press the car down
         double moved = s.mass * accel * s.cgHeight / s.wheelbase;     // accelerating leans on the rear axle
         if (s.wheelies) moved += airDrag * s.cgHeight / s.wheelbase;   // and so does the wind on something as tall and short as a motorcycle
-        double N = s.mass * G * s.rearWeight + moved + s.downforce * v * v;
+        double N = s.mass * G * s.rearWeight + moved + s.downforce * thin * v * v;
         double front = 1.0;                                 // share of its load at rest that the front wheel still carries
         if (s.wheelies) { front = clampv(1.0 - moved / (s.mass * G * (1.0 - s.rearWeight)), 0.0, 2.0); N = std::min(N, s.mass * G); }
         const double vw = wheel * rad, denom = std::max({std::fabs(v), std::fabs(vw), 2.0});
         slip = (vw - v) / denom;
         const double Fx = s.tyreGrip * std::max(0.0, N) * std::sin(1.5 * std::atan(11.0 * slip));
-        const double rho = 353.0 / Tamb;
         wing = clampv(wing + (v > (wing > 0.5 ? 40 / 3.6 : 80 / 3.6) ? dt : -dt) / 1.5, 0.0, 1.0);
         const double drag = 0.5 * rho * lerpv(s.cd, s.cdWing, wing) * s.frontal * v * v + (v > 0.05 ? (0.011 + 9.0e-7 * v * v) * s.mass * G : 0.0);
         airDrag = drag;
@@ -80,7 +83,11 @@ struct Vehicle {
         const double wheelBrake = s.drivenBrake * Fb * rad * (wheel > 0.5 ? 1.0 : wheel / 0.5);
         const double otherBrake = (1.0 - s.drivenBrake) * Fb * (v > 0.3 ? 1.0 : v / 0.3);
         const double Jw = 2 * s.wheelInertia + s.gearInertia * i * i;
-        wheel = std::max(0.0, wheel + dt * (clutchTorque * i * s.driveline - Fx * rad - wheelBrake) / Jw);
+        // What the gears lose is lost to whichever end does the driving: coasting, the wheels have to make up for it. Which end that is
+        // goes by the mean torque, as between two bangs a light crank hangs back even at full throttle
+        pull = lag(pull, clutchTorque, dt, 0.05);
+        const double toWheel = clutchTorque * i * (pull >= 0 ? s.driveline : 1.0 / s.driveline);
+        wheel = std::max(0.0, wheel + dt * (toWheel - Fx * rad - wheelBrake) / Jw);
         // Slip controller: integral action around the tyre's best slip. Near standstill it regulates slip speed.
         double err = (std::max(0.125 * vw, 0.9) - (vw - v)) / std::max(vw, 4.0);
         // Wheelie control: power is taken back before the front wheel leaves the ground

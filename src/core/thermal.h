@@ -12,7 +12,7 @@ struct RadiatorCore {
     double fan = 0;          // rotor speed, 0..1
     double fanAngle = 0;     // rad
     void reset(double T);
-    void step(const EngineSpec& s, double dt, double Q, double Tin, double Tamb, double ram, double rhoC);
+    void step(const EngineSpec& s, double dt, double Q, double Tin, double Tamb, double pAmb, double ram, double rhoC);
 };
 
 struct ThermalInputs {
@@ -27,7 +27,7 @@ struct ThermalInputs {
 // its oil pan.
 class ThermalSystem {
 public:
-    explicit ThermalSystem(const EngineSpec& s) : s_(s) { reset(293.15, 293.15, 293.15); }
+    explicit ThermalSystem(const EngineSpec& s) : s_(s), girth_(s.bore / specOf(s.machine).bore) { reset(293.15, 293.15, 293.15); }
     void reset(double Tcool, double Toil, double Tamb);
     void step(const ThermalInputs& in, double dt);
 
@@ -57,6 +57,7 @@ public:
 private:
     void sub(const ThermalInputs& in, double dt);
     EngineSpec s_;
+    double girth_;                              // the bore against the one this machine was sold with: a narrower cylinder has less wall to cool
 };
 
 }  // namespace v10

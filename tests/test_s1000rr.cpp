@@ -43,12 +43,12 @@ int main() {
 
     // Independent engine runs, executed in parallel
     double peakP = 0, peakPAt = 0, peakT = 0, peakTAt = 0, least = 1e9, leastAt = 0, camJump = 0, hornJump = 0, openKW = 0, openNm = 0, raceKW = 0, raceNm = 0, start = 0, misfires = 0, idle = 0, meanLo = 1e9, meanHi = 0;
-    double revT = 0, top = 0, sag = 0, held = 0, t100 = 0, t200 = 0, tq = 0, vq = 0, vTop = 0, rpmTop = 0, water = 0, oil = 0, motored = 0, cold = 0, coldLow = 1e9, books = 0, engaged = 0, released = 0, step = 0, open = 0, knock = 0, shake = 0;
+    double revT = 0, top = 0, sag = 0, held = 0, t100 = 0, t200 = 0, tq = 0, vq = 0, vTop = 0, rpmTop = 0, water = 0, oil = 0, motored = 0, lowest = 1e9, lost = 0, kept = 1e9, cold = 0, coldLow = 1e9, books = 0, engaged = 0, released = 0, step = 0, open = 0, knock = 0, shake = 0;
     double lobes[2][2]{};          // torque at 6,000 and 13,000 rpm with the partial-load lobes only, and with the full-load ones only
-    int floats[2] = {0, 0}; bool lifted = false; std::string bad;
+    int floats[2] = {0, 0}, stalls[2] = {0, 0}; bool lifted = false; std::string bad;
     Result r[3];
     const double pts[3] = {7000, P::torqueRpm, P::powerRpm};
-    parallel(19, 4, [&](size_t k) {
+    parallel(23, 4, [&](size_t k) {
         if (k < 3) { Setup u; u.spec = s; u.settle = 1.0; u.measure = 0.25; r[k] = measure(u, pts[k]);
             if (k == 1) { auto e = running(pts[1], LoadMode::DynoHold); e->ctl.pedal = 1; e->ctl.thermalRate = 25; e->run(1.5); for (int c = 0; c < 4; ++c) knock += e->ecu.knockRetard[c] / 4; }
         } else if (k == 3 || k == 4 || k == 18) {     // full-load sweep, as the app runs it; with the straight pipe; with the racing exhaust
@@ -118,6 +118,27 @@ int main() {
                 const double kept = air / m.ve * m.airflow / (m.fuelflow * kAFs) / m.lambda, burned = kept * std::min(1.0, m.lambda) * (1 - e->comb.crevice);
                 books += ((m.powerKW * 1e3 + m.qCool + m.qExhaust + m.fmep * s.displacement() * m.rpm / 120) / m.qFuel + 1 - burned) / turns;
             }
+        } else if (k == 19) {    // the throttle snapped open at any moment while it idles in the frost, out of gear behind a straight pipe: no weaker idle than that one
+            EngineSpec q = s; q.exhaustFit = ExhaustFit::Straight; auto e = running(3000, LoadMode::Road, q); e->ctl.Tamb = 253.15; e->run(1.0); e->ctl.pedal = 0.45; e->run(0.5); e->ctl.pedal = 0;
+            while (e->time < 7 && (e->car.clutch > 0.05 || e->rpm() > 1.08 * s.idleRpm)) e->step();
+            for (int n = 0; n < 130; ++n, e->run(0.0117)) {
+                auto x = std::make_unique<Engine>(*e); x->ctl.pedal = 0.55; bool was[4]; for (int c = 0; c < 4; ++c) was[c] = x->cyl[c].sparked;
+                for (const double t = x->time; x->time - t < 0.4 && x->rpm() < 1.5 * s.idleRpm && x->rpm() > 0;) { x->step(); lowest = std::min(lowest, x->rpm()); for (int c = 0; c < 4; ++c) { lost += !was[c] && x->cyl[c].sparked && x->cyl[c].misfire; was[c] = x->cyl[c].sparked; } }
+            }
+        } else if (k == 20 || k == 21) {     // pulling away, and all but shutting the throttle as the clutch bites: the standing wheel drags the revs down
+            auto e = running(3000, LoadMode::Road); e->run(2.5);
+            for (int n = 0; n < 12; ++n) {
+                auto x = std::make_unique<Engine>(*e); const double open = 0.10 + 0.08 * (n % 6), t = x->time; double low = 1e9;
+                while (x->time - t < open + 0.9 && low > 350) { x->ctl.pedal = x->time - t < open ? (k == 20 ? 1.0 : 0.45) : n < 6 ? 0.025 : 0.06; x->run(0.001); low = std::min(low, x->rpm()); }
+                stalls[k - 20] += low <= 350; e->run(0.013);
+            }
+        } else if (k == 22) {    // blips say nothing about how much air it takes to idle
+            auto e = running(3000, LoadMode::Neutral); e->run(4.0); const double was = e->ecu.idleTrim;
+            for (int soft = 0; soft < 2; ++soft) {
+                auto x = std::make_unique<Engine>(*e);
+                for (int n = 0; n < 6; ++n) { x->ctl.pedal = soft ? 0.12 : 0.20; x->run(soft ? 0.12 : 0.06); x->ctl.pedal = 0; x->run(0.5); }
+                kept = std::min(kept, x->ecu.idleTrim / was);
+            }
         } else if (k < 16) {     // either set of intake lobes at both ends of the range, the funnels as they always are
             Setup u; u.spec = s; u.settle = 0.9; u.measure = 0.2; u.spec.vtecRpm = k == 14 ? 30000 : 1000;
             for (int n = 0; n < 2; ++n) lobes[k - 14][n] = measure(u, n ? 13000 : 6000).m.torque;
@@ -181,6 +202,10 @@ int main() {
     check("idle speed (BMW: 1,270 +- 50)", idle, 1270, 50, "rpm");
     check("idle swing from bang to bang", meanHi - meanLo, 200, 200, "rpm");
     check("idle misfires in five seconds", misfires, 0, 2);
+    check("throttle snapped open at 130 moments of an idle in the frost: lowest", lowest, 900, 265, "rpm");
+    check("  charges that did not burn", lost, 0, 2);
+    check("pulling away and all but shutting the throttle again, stalls in 24", stalls[0] + stalls[1], 0, 0);
+    check("idle air learned, after six soft blips against before", kept, 1.0, 0.20);
     check("20 degrees of frost: running after 7 s", cold, 1900, 400, "rpm");
     check("  and never below", coldLow, 1700, 600, "rpm");
     check("idle to 14,000 rpm, free revving", revT, 0.35, 0.12, "s");

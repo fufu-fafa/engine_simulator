@@ -75,12 +75,53 @@ int main() {
         check("valve float begins", onset, 11000, 700, "rpm");
     }
 
+    std::printf("Losses, thin air and mounts\n");
+    {   // Work passed through the gears in third at 40 m/s, on tyres without grip, so that the wheels' speed tells what they gave or took
+        const auto share = [&](double push, double pulse) {
+            EngineSpec q = s; q.tyreGrip = 0;
+            Vehicle c; c.gear = c.target = 3; c.v = 40; c.wheel = c.v / q.tyreRadius; c.clutch = 1;
+            const double dt = 1 / 48000.0, i = c.ratio(q), Jw = 2 * q.wheelInertia + q.gearInertia * i * i, w0 = c.wheel;
+            double engine = 0;
+            for (int n = 0; n < 4800; ++n) { const double crank = c.wheel * i + push + pulse * std::sin(2 * kPi * 400 * n * dt); engine += c.step(q, crank, 0.0, 298.15, 101325.0, dt) * crank * dt; }
+            const double wheels = 0.5 * Jw * (c.wheel * c.wheel - w0 * w0);
+            return push > 0 ? wheels / engine : engine / wheels;
+        };
+        check("pulling: share of the engine's work that reaches the wheels", share(0.3, 0), s.driveline, 0.002);
+        check("likewise with pulses that turn the torque around", share(0.3, 0.6), s.driveline, 0.002);
+        check("coasting: share of the wheels' work that reaches the engine", share(-0.3, 0), s.driveline, 0.002);
+    }
+    {   // 4,000 m up there is 61 % of the air
+        const auto drag = [&](double p) { auto e = running(950, LoadMode::Road); e->ctl.pAmb = p; e->car.v = 80; e->run(0.01); return e->car.airDrag; };
+        Vehicle c; c.v = 80; c.step(s, 100, 0.0, 298.15, 0.0, 1 / 48000.0);          // with no air at all, what is left is the rolling resistance
+        check("drag 4,000 m up against that at sea level", (drag(61640) - c.airDrag) / (drag(101325) - c.airDrag), 0.608, 0.005);
+        const auto cooled = [&](double p) { RadiatorCore r; r.reset(363); for (int n = 0; n < 4000; ++n) r.step(s, 0.005, 3e-3, 363, 298.15, p, 12, 1040.0 * 3600.0); return r.heat; };
+        // Less air to warm up, 61 %, but each part of it gets warmer: heat transfer falls by only 24 %. The truth lies between the two
+        check("heat a radiator gives off up there, likewise", cooled(61640) / cooled(101325), 0.685, 0.070);
+        const auto oiled = [&](double p) { ThermalSystem t(s); t.reset(363, 393, 298.15); ThermalInputs in; in.rpm = 8000; in.pAmb = p; in.airSpeed = 60; in.oilFlow = 1e-3; t.step(in, 0.005); return t.qOilAir; };
+        check("  and the oil cooler", oiled(61640) / oiled(101325), 0.813, 0.010);
+    }
+    {   // Nothing that shakes one engine may depend on another that is simulated by the same thread
+        const auto shaken = [&](bool company) {
+            auto e = running(6000, LoadMode::DynoHold); e->ctl.pedal = 1; e->ctl.dynoRpm = 6000;
+            auto other = running(3000, LoadMode::DynoHold); other->ctl.dynoRpm = 3000;
+            double most = 0;
+            for (int n = 0; n < 4800; ++n) { e->step(); if (company) other->step(); if (n > 2400) most = std::max(most, std::fabs(e->mount.moment[0])); }
+            return most;
+        };
+        auto fresh = running(6000, LoadMode::Neutral);          // put together at speed, as when Build makes a new engine out of a running one
+        double jolt = 0;
+        for (int n = 0; n < 480; ++n) { fresh->step(); jolt = std::max(jolt, std::fabs(fresh->mount.rot[0]) / kDeg); }
+        check("roll of an engine that begins at 6,000 rpm", jolt, 0, 0.3, "deg");
+        const double alone = shaken(false);
+        check("moment on the mounts with a second engine running", shaken(true) / alone, 1, 1e-9);
+    }
+
     // Independent engine runs, executed in parallel.
     const double pts[] = {3700, 5000, 6800, 8700, 9000};
     Result r[5];
     Setup su; su.settle = 1.3; su.measure = 0.35;
     double revT = 0, idle = 0, idleLo = 0, idleHi = 0, restart = 0, motored = 0, cut = 0, t100 = 0, staged = 0, vTop = 0, boilT = 0, rad = 0, low = 1e9, lowAt = 0, peakAt = 0;
-    double sagStart = 0, sagLift = 0, misfires = 0;
+    double sagStart = 0, sagLift = 0, misfires = 0, rub[2]{};
     // How far the revs drop below the idle the ECU is asking for, over the next seconds
     const auto sag = [](Engine& e, double seconds) {
         double worst = 0;
@@ -140,6 +181,9 @@ int main() {
             while (!e->sweepDone && e->time < 12) e->step();
             double top = 0;
             for (const DynoPoint& p : e->dyno) { if (p.rpm > 3700 && p.rpm < 9000 && p.torque < low) { low = p.torque; lowAt = p.rpm; } if (p.torque > top) { top = p.torque; peakAt = p.rpm; } }
+        } else if (k >= 12) {    // friction torque of the engine as it is, and with narrower cylinders
+            Setup q = su; q.settle = 1.6; if (k == 13) q.spec.bore = 0.078;
+            rub[k - 12] = measure(q, 6000, [](Engine& e) { e.comb.cyclic = 0; e.ctl.thermalRate = 60; }).m.fmep * q.spec.displacement();
         } else {                 // no fuel, no spark: the dyno has to drive it
             auto e = running(3000, LoadMode::DynoHold);
             e->ctl.dynoRpm = 3000; e->ctl.pedal = 1;
@@ -148,7 +192,7 @@ int main() {
             motored = e->metrics.torque;
         }
     };
-    parallel(12, 4, jobs);
+    parallel(14, 4, jobs);
 
     std::printf("Published performance\n");
     for (int k = 0; k < 5; ++k) if (!r[k].error.empty()) { ++fails; std::printf("  FAIL %.0f rpm: %s\n", pts[k], r[k].error.c_str()); }
@@ -185,6 +229,8 @@ int main() {
     check("idle speed", idle, s.idleRpm, 60, "rpm");
     check("idle swing", idleHi - idleLo, 60, 60, "rpm");
     check("limiter holds the free-revving engine", cut, s.fuelCut, 150, "rpm");
+    // Smaller rings and skirts rub less; bearings, pumps and valve gear stay as they are
+    check("friction with a bore of 78 mm against that with 88", rub[1] / rub[0], 0.955, 0.030);
     // Friction, pumping and compression losses of a warm gasoline engine at 3,000 rpm: 1.3 to 1.9 bar.
     check("motored mean effective pressure at 3,000 rpm", -motored * 4 * kPi / s.displacement() * 1e-5, 1.6, 0.3, "bar");
     std::printf("Car\n");

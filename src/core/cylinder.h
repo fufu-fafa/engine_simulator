@@ -50,7 +50,7 @@ struct Cylinder {
     double qHead = 0, qPiston = 0, qLiner = 0, qExV = 0;  // accumulated J since the thermal solver last ran
 
     // Per-cycle bookkeeping
-    double wGross = 0, wPump = 0, fuelIn = 0, airTrap = 0, exhM = 0, exhH = 0, pMax = 0, phiPmax = 0;
+    double wGross = 0, wPump = 0, fuelIn = 0, fuelAsked = 0, airTrap = 0, exhM = 0, exhH = 0, pMax = 0, phiPmax = 0;
     double ca10 = 0, ca50 = 0, ca90 = 0;
     struct Cycle { double imep = 0, pmep = 0, air = 0, lambda = 1, pMax = 0, phiPmax = 0, ca10 = 0, ca50 = 0, ca90 = 0, egt = 300, resid = 0, fuel = 0; bool knock = false, misfire = false; } last;
 
